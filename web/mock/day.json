@@ -1,15 +1,15 @@
 {
-  "_note": "Снимок настоящего вывода guard.assess для фронтенда, пока нет сервера. origin=fixture.",
+  "_note": "Снимок настоящего вывода guard.assess для фронтенда, пока нет сервера. origin=FIXTURE.",
   "pay_day": "2026-11-27",
   "summary": {
-    "green": 2,
+    "green": 4,
     "yellow": 2,
     "red": 1,
     "checks": 7
   },
   "jinius_counter": {
     "outside": 5,
-    "total": 5
+    "total": 7
   },
   "invoices": [
     {
@@ -20,6 +20,8 @@
       "channel": "email_pdf",
       "origin": "FIXTURE",
       "iban_masked": "LT69 … 0099",
+      "risk_level": "red",
+      "payment_status": "unpaid",
       "score": 150,
       "line": "IBAN не совпадает с 14 прошлыми платежами этому поставщику; этот IBAN встречался у 3 других клиентов за 5 дней (MOCK); блок с IBAN набран другим шрифтом",
       "action": "Остановлен до оплаты. Не платите, пока не проверите: позвоните поставщику по номеру из Jinius: +357 22 000 101 (не по номеру из письма). Если в банке будет «почти совпадение» или «не совпадает» — это не опечатка: не продолжайте без звонка.",
@@ -54,9 +56,7 @@
           "text": "файл изменён через 2 дня после создания"
         }
       ],
-      "uses_mock": true,
-      "risk_level": "red",
-      "payment_status": "unpaid"
+      "uses_mock": true
     },
     {
       "id": "PDF-2",
@@ -66,13 +66,13 @@
       "channel": "email_pdf",
       "origin": "FIXTURE",
       "iban_masked": "CY93 … 0005",
+      "risk_level": "green",
+      "payment_status": "unpaid",
       "score": 0,
       "line": "Без сигналов по 7 проверкам",
       "action": "Можно оплатить.",
       "anomalies": [],
-      "uses_mock": false,
-      "risk_level": "green",
-      "payment_status": "unpaid"
+      "uses_mock": false
     },
     {
       "id": "PDF-3",
@@ -82,13 +82,13 @@
       "channel": "email_pdf",
       "origin": "FIXTURE",
       "iban_masked": "CY97 … 0002",
+      "risk_level": "yellow",
+      "payment_status": "unpaid",
       "score": 55,
       "line": "IBAN не совпадает с 7 прошлыми платежами этому поставщику; другой банк (Hellenic Bank); первый платёж на этот IBAN",
       "action": "Подтвердите реквизиты перед оплатой: позвоните поставщику по номеру из Jinius: +357 25 000 102 (не по номеру из письма). Если в банке будет «почти совпадение» или «не совпадает» — это не опечатка: не продолжайте без звонка.",
       "anomalies": [],
-      "uses_mock": false,
-      "risk_level": "yellow",
-      "payment_status": "unpaid"
+      "uses_mock": false
     },
     {
       "id": "PDF-4",
@@ -98,13 +98,13 @@
       "channel": "email_pdf",
       "origin": "FIXTURE",
       "iban_masked": "CY70 … 0003",
+      "risk_level": "green",
+      "payment_status": "unpaid",
       "score": 0,
       "line": "Без сигналов по 7 проверкам",
       "action": "Можно оплатить.",
       "anomalies": [],
-      "uses_mock": false,
-      "risk_level": "green",
-      "payment_status": "unpaid"
+      "uses_mock": false
     },
     {
       "id": "PDF-5",
@@ -114,13 +114,45 @@
       "channel": "email_pdf",
       "origin": "FIXTURE",
       "iban_masked": "CY66 … 0006",
+      "risk_level": "yellow",
+      "payment_status": "unpaid",
       "score": 10,
       "line": "Первый платёж на этот IBAN; у этого поставщика ещё нет истории платежей",
       "action": "Подтвердите реквизиты перед оплатой: позвоните поставщику по номеру из договора или с его сайта, не из письма.",
       "anomalies": [],
-      "uses_mock": false,
-      "risk_level": "yellow",
-      "payment_status": "unpaid"
+      "uses_mock": false
+    },
+    {
+      "id": "JIN-6",
+      "supplier": "Nicosia Coffee Roasters Ltd",
+      "invoice_no": "NCR-715",
+      "amount": 548.0,
+      "channel": "jinius",
+      "origin": "FIXTURE",
+      "iban_masked": "CY39 … 0007",
+      "risk_level": "green",
+      "payment_status": "unpaid",
+      "score": 0,
+      "line": "Без сигналов по 7 проверкам",
+      "action": "Можно оплатить.",
+      "anomalies": [],
+      "uses_mock": false
+    },
+    {
+      "id": "JIN-7",
+      "supplier": "Larnaca Cleaning Supplies Ltd",
+      "invoice_no": "LCS-314",
+      "amount": 214.0,
+      "channel": "jinius",
+      "origin": "FIXTURE",
+      "iban_masked": "CY12 … 0008",
+      "risk_level": "green",
+      "payment_status": "unpaid",
+      "score": 0,
+      "line": "Без сигналов по 7 проверкам",
+      "action": "Можно оплатить.",
+      "anomalies": [],
+      "uses_mock": false
     }
   ]
 }

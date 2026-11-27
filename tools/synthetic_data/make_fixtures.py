@@ -60,6 +60,8 @@ IBAN = {
     "limassol_boc": cy_iban(BOC, "357000410005"),
     "paphos_boc": cy_iban(BOC, "357000410006"),
     "fraud_lt": make_iban("LT", "39990" + "00000410099"),  # счёт мошенника
+    "coffee_boc": cy_iban(BOC, "357000410007"),   # поставщик в Jinius
+    "cleaning_boc": cy_iban(BOC, "357000410008"),  # поставщик в Jinius
 }
 
 
@@ -81,6 +83,14 @@ SUPPLIERS = [
      "phone_source": "Jinius", "in_jinius": False,
      "confirmed_ibans": [IBAN["limassol_boc"]],
      "template": {"body_font": "Times-Roman", "producer": "LBS Billing 1.4", "creator": "LBS Billing"}},
+    {"id": "S-NCR", "name": "Nicosia Coffee Roasters Ltd", "phone": "+357 22 000 107",
+     "phone_source": "Jinius", "in_jinius": True,
+     "confirmed_ibans": [IBAN["coffee_boc"]],
+     "template": {"body_font": "Helvetica", "producer": "Jinius", "creator": "Jinius"}},
+    {"id": "S-LCS", "name": "Larnaca Cleaning Supplies Ltd", "phone": "+357 24 000 108",
+     "phone_source": "Jinius", "in_jinius": True,
+     "confirmed_ibans": [IBAN["cleaning_boc"]],
+     "template": {"body_font": "Helvetica", "producer": "Jinius", "creator": "Jinius"}},
     {"id": "S-PAF", "name": "Paphos Packaging Ltd", "phone": None,
      "phone_source": None, "in_jinius": False, "confirmed_ibans": [],
      "template": {"body_font": "Helvetica", "producer": "PackSoft 7", "creator": "PackSoft"}},
@@ -97,6 +107,10 @@ def history() -> list[dict]:
     for i, d in enumerate(fridays):
         rows.append(_pay(d, "S-KYR", IBAN["kyriakou_boc"], kyr_amounts[i], f"INV-K-{440 + i * 2:04d}"))
         rows.append(_pay(d, "S-LIM", IBAN["limassol_boc"], lim_amounts[i], f"LBS/{2026}/{310 + i}"))
+        if i % 2 == 1:
+            rows.append(_pay(d, "S-NCR", IBAN["coffee_boc"], 524 + i * 3, f"NCR-{700 + i}"))
+        if i % 3 == 0:
+            rows.append(_pay(d, "S-LCS", IBAN["cleaning_boc"], 196 + i * 2, f"LCS-{300 + i}"))
         if i % 2 == 0:
             rows.append(_pay(d, "S-TRO", IBAN["troodos_boc"], 286 + i * 3, f"TSW-{900 + i}"))
             ib = IBAN["mesaoria_boc"] if (i // 2) % 2 == 0 else IBAN["mesaoria_hellenic"]
@@ -288,6 +302,16 @@ def main() -> None:
                      "supplier_id": sid, "supplier_name": sup["name"], "invoice_no": no, "date": d,
                      "amount": inv["amount"], "currency": "EUR", "iban": shown_iban,
                      "pdf": str(pdf.relative_to(ROOT)), "email_id": email, "channel": "email_pdf"})
+
+    # Счета из Jinius: без PDF, пришли по API платформы. Пока лежат здесь; источник
+    # JiniusStubSource (промпт 4) перенесёт их в jinius_invoices.json.
+    for case, sid, no, d, amount in [("green_jinius_coffee", "S-NCR", "NCR-715", "2026-11-24", 548.0),
+                                     ("green_jinius_cleaning", "S-LCS", "LCS-314", "2026-11-25", 214.0)]:
+        sup = SUP[sid]
+        rows.append({"id": f"JIN-{len(rows) + 1}", "case": case, "client_id": CLIENT["id"],
+                     "supplier_id": sid, "supplier_name": sup["name"], "invoice_no": no, "date": d,
+                     "amount": amount, "currency": "EUR", "iban": sup["confirmed_ibans"][0],
+                     "pdf": None, "email_id": None, "channel": "jinius"})
 
     _dump(FIX / "suppliers.json", {"client": CLIENT, "suppliers": SUPPLIERS, "previous_invoices": prev_rows})
     _dump(FIX / "payments_history.json", history())

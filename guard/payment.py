@@ -37,6 +37,7 @@ class Ledger:
     status: dict[tuple, str] = field(default_factory=dict)
     batches: dict[str, dict] = field(default_factory=dict)
     journal: list[dict] = field(default_factory=list)
+    requests: dict[str, dict] = field(default_factory=dict)  # request_id → ответ pay()
 
     def of(self, inv: dict) -> str:
         return self.status.get(doc_key(inv), UNPAID)
@@ -50,8 +51,29 @@ def confirm_by_call(ctx: Context, inv: dict, ledger: Ledger) -> None:
     ledger.journal.append({"event": "confirmed_by_call", "invoice": inv["id"], "iban": ib.masked(inv["iban"])})
 
 
-def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = None) -> dict:
-    """Заново оценивает каждый счёт. В файл попадают только зелёные и ещё не оплаченные/не отправленные."""
+def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = None,
+        request_id: str | None = None) -> dict:
+    """Заново оценивает каждый счёт. В файл попадают только зелёные и ещё не оплаченные/не отправленные.
+
+    request_id — ключ идемпотентности от клиента (UUID, создаётся до отправки). Если ответ на
+    POST /api/pay потерялся (таймаут, обрыв), клиент повторяет запрос с ТЕМ ЖЕ request_id или
+    спрашивает lookup_request(): повтор возвращает сохранённый результат, второй пакет не создаётся.
+    """
+    if request_id and request_id in ledger.requests:
+        return ledger.requests[request_id]
+    result = _pay(ids, ctx, ledger, batch_id)
+    if request_id:
+        ledger.requests[request_id] = result
+        ledger.journal.append({"event": "pay_request", "request_id": request_id, "batch_id": result["batch_id"]})
+    return result
+
+
+def lookup_request(request_id: str, ledger: Ledger) -> dict | None:
+    """Что стало с запросом оплаты, ответ на который клиент не получил. None — сервер его не видел."""
+    return ledger.requests.get(request_id)
+
+
+def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = None) -> dict:
     by_id = {x["id"]: x for x in ctx.today}
     accepted, rejected = [], []
     for i in dict.fromkeys(ids):  # дубли в запросе схлопываем
@@ -75,6 +97,18 @@ def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = Non
     ledger.batches[batch_id] = {"status": "submitted", "ids": [x["id"] for x in accepted]}
     ledger.journal.append({"event": "batch_submitted", "batch_id": batch_id, "ids": [x["id"] for x in accepted]})
     return {"batch_id": batch_id, "accepted": [x["id"] for x in accepted], "rejected": rejected, "xml": xml}
+
+
+def confirm(ctx: Context, inv: dict, ledger: Ledger) -> None:
+    """Кнопка «Confirmed by phone»: только жёлтый и ещё не отправленный счёт.
+    Не для отменённых, ожидающих исполнения, оплаченных и unknown; не для красных и зелёных."""
+    status = ledger.of(inv)
+    if status != UNPAID:
+        raise ValueError(f"payment_status_{status}")
+    level = assess(inv, ctx).level
+    if level != "yellow":
+        raise ValueError(f"risk_{level}")
+    confirm_by_call(ctx, inv, ledger)
 
 
 def cancel(ctx: Context, inv: dict, ledger: Ledger) -> None:

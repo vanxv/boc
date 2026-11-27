@@ -75,6 +75,36 @@
       "pdf": "data/pdfs/S-PAF_PP-0001_genuine.pdf",
       "email_id": "E-5",
       "channel": "email_pdf"
+    },
+    {
+      "id": "JIN-6",
+      "case": "green_jinius_coffee",
+      "client_id": "C-001",
+      "supplier_id": "S-NCR",
+      "supplier_name": "Nicosia Coffee Roasters Ltd",
+      "invoice_no": "NCR-715",
+      "date": "2026-11-24",
+      "amount": 548.0,
+      "currency": "EUR",
+      "iban": "CY39002001000000357000410007",
+      "pdf": null,
+      "email_id": null,
+      "channel": "jinius"
+    },
+    {
+      "id": "JIN-7",
+      "case": "green_jinius_cleaning",
+      "client_id": "C-001",
+      "supplier_id": "S-LCS",
+      "supplier_name": "Larnaca Cleaning Supplies Ltd",
+      "invoice_no": "LCS-314",
+      "date": "2026-11-25",
+      "amount": 214.0,
+      "currency": "EUR",
+      "iban": "CY12002001000000357000410008",
+      "pdf": null,
+      "email_id": null,
+      "channel": "jinius"
     }
   ]
 }

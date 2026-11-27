@@ -276,3 +276,30 @@ def test_cancel_red_invoice_blocks_payment(day):
         pm.cancel(ctx, red, ledger)  # отмена необратима и не повторяется
     with pytest.raises(ValueError, match="risk_green"):
         pm.cancel(ctx, inv["green_normal"], ledger)  # зелёный отменять незачем
+
+
+def test_confirm_only_yellow_and_unpaid(day):
+    import pytest
+    ctx, inv = _fresh(day)
+    ledger = pm.Ledger()
+    with pytest.raises(ValueError, match="risk_red"):
+        pm.confirm(ctx, inv["red_forgery"], ledger)
+    with pytest.raises(ValueError, match="risk_green"):
+        pm.confirm(ctx, inv["green_normal"], ledger)
+    y = inv["yellow_new_supplier"]
+    pm.cancel(ctx, y, ledger)
+    with pytest.raises(ValueError, match="payment_status_cancelled"):
+        pm.confirm(ctx, y, ledger)
+    pm.confirm(ctx, inv["yellow_bank_change"], ledger)  # жёлтый и неоплаченный — можно
+    assert assess(inv["yellow_bank_change"], ctx).level == "green"
+
+
+def test_pay_retry_with_same_request_id_makes_no_second_batch(day):
+    ctx, inv = _fresh(day)
+    j = _as_jinius(ctx, inv["green_normal"])
+    ledger = pm.Ledger()
+    first = pm.pay([j["id"]], ctx, ledger, request_id="req-1")
+    assert pm.lookup_request("req-1", ledger) == first      # ответ потерялся — сервер помнит
+    again = pm.pay([j["id"]], ctx, ledger, request_id="req-1")
+    assert again == first and len(ledger.batches) == 1      # повтор не создаёт второй пакет
+    assert pm.lookup_request("req-unknown", ledger) is None  # запрос до сервера не дошёл
