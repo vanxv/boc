@@ -14,6 +14,12 @@ interface MockSession {
   batches: [string, Batch][]
 }
 
+// Prepared decisions for the review cases in the demo fixture.
+const confirmedResults: Record<string, Pick<Invoice, 'risk_level' | 'score' | 'line'> | undefined> = {
+  'PDF-3': { risk_level: 'green', score: 0, line: 'Supplier confirmed the new bank details by phone.' },
+  'PDF-5': { risk_level: 'green', score: 0, line: 'Supplier confirmed the details by phone. No prior payments to this supplier.' },
+}
+
 const sessionKey = 'jinius-guard:mock:v1'
 let session: Promise<MockSession> | undefined
 
@@ -23,7 +29,15 @@ async function freshSession(): Promise<MockSession> {
 
 async function loadSession(): Promise<MockSession> {
   const saved = sessionStorage.getItem(sessionKey)
-  return saved ? JSON.parse(saved) as MockSession : freshSession()
+  if (!saved) return freshSession()
+  const state: MockSession = JSON.parse(saved)
+  for (const invoice of state.day.invoices) {
+    // Upgrade confirmations saved by the original scaffold within this tab.
+    if (invoice.risk_level === 'green' && invoice.line === 'Supplier details confirmed by phone') {
+      Object.assign(invoice, confirmedResults[invoice.id] ?? { score: 0 })
+    }
+  }
+  return state
 }
 
 function getSession() {
@@ -81,9 +95,14 @@ export const mockApi: GuardApi = {
     if (invoice.risk_level !== 'yellow' || invoice.payment_status !== 'unpaid') {
       throw new ApiError(409, 'Only unpaid yellow invoices can be confirmed')
     }
-    invoice.risk_level = 'green'
-    invoice.line = 'Supplier details confirmed by phone'
-    invoice.action = invoice.channel === 'jinius' ? 'Ready to pay' : 'Pay in 1bank'
+    const result = confirmedResults[id] ?? {
+      risk_level: 'green', score: 0,
+      line: `Supplier details confirmed by phone. Original findings: ${invoice.line}`,
+    }
+    Object.assign(invoice, result)
+    invoice.action = invoice.anomalies.length
+      ? 'Review the remaining file findings before payment.'
+      : invoice.channel === 'jinius' ? 'Ready to pay' : 'Pay in 1bank'
     state.day.summary.yellow -= 1
     state.day.summary.green += 1
     save(state)
