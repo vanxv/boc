@@ -1,0 +1,134 @@
+{
+  "origin": "MOCK",
+  "note": "Смоделированные платежи других клиентов BoC. В тестовой среде Jinius таких данных нет.",
+  "payments": [
+    {
+      "date": "2026-11-22",
+      "client_id": "C-104",
+      "supplier_name": "Larnaca Fish Market Ltd",
+      "iban": "LT693999000000410099",
+      "amount": 2100,
+      "origin": "MOCK"
+    },
+    {
+      "date": "2026-11-24",
+      "client_id": "C-117",
+      "supplier_name": "Famagusta Olive Oil Co",
+      "iban": "LT693999000000410099",
+      "amount": 2450,
+      "origin": "MOCK"
+    },
+    {
+      "date": "2026-11-26",
+      "client_id": "C-123",
+      "supplier_name": "Akamas Citrus Ltd",
+      "iban": "LT693999000000410099",
+      "amount": 2800,
+      "origin": "MOCK"
+    },
+    {
+      "date": "2026-11-25",
+      "client_id": "C-131",
+      "supplier_name": "Troodos Spring Water Ltd",
+      "iban": "CY97005001000000088000410002",
+      "amount": 310,
+      "origin": "MOCK"
+    },
+    {
+      "date": "2026-11-26",
+      "client_id": "C-200",
+      "supplier_name": "Supplier 0",
+      "iban": "CY07002001000000000055500000",
+      "amount": 150,
+      "origin": "MOCK"
+    },
+    {
+      "date": "2026-11-25",
+      "client_id": "C-201",
+      "supplier_name": "Supplier 1",
+      "iban": "CY77002001000000000055500001",
+      "amount": 190,
+      "origin": "MOCK"
+    },
+    {
+      "date": "2026-11-24",
+      "client_id": "C-202",
+      "supplier_name": "Supplier 2",
+      "iban": "CY50002001000000000055500002",
+      "amount": 230,
+      "origin": "MOCK"
+    },
+    {
+      "date": "2026-11-23",
+      "client_id": "C-203",
+      "supplier_name": "Supplier 3",
+      "iban": "CY23002001000000000055500003",
+      "amount": 270,
+      "origin": "MOCK"
+    },
+    {
+      "date": "2026-11-22",
+      "client_id": "C-204",
+      "supplier_name": "Supplier 4",
+      "iban": "CY93002001000000000055500004",
+      "amount": 310,
+      "origin": "MOCK"
+    },
+    {
+      "date": "2026-11-21",
+      "client_id": "C-205",
+      "supplier_name": "Supplier 5",
+      "iban": "CY66002001000000000055500005",
+      "amount": 350,
+      "origin": "MOCK"
+    },
+    {
+      "date": "2026-11-20",
+      "client_id": "C-206",
+      "supplier_name": "Supplier 6",
+      "iban": "CY39002001000000000055500006",
+      "amount": 390,
+      "origin": "MOCK"
+    },
+    {
+      "date": "2026-11-19",
+      "client_id": "C-207",
+      "supplier_name": "Supplier 7",
+      "iban": "CY12002001000000000055500007",
+      "amount": 430,
+      "origin": "MOCK"
+    },
+    {
+      "date": "2026-11-18",
+      "client_id": "C-208",
+      "supplier_name": "Supplier 8",
+      "iban": "CY82002001000000000055500008",
+      "amount": 470,
+      "origin": "MOCK"
+    },
+    {
+      "date": "2026-11-17",
+      "client_id": "C-209",
+      "supplier_name": "Supplier 9",
+      "iban": "CY55002001000000000055500009",
+      "amount": 510,
+      "origin": "MOCK"
+    },
+    {
+      "date": "2026-11-16",
+      "client_id": "C-210",
+      "supplier_name": "Supplier 10",
+      "iban": "CY28002001000000000055500010",
+      "amount": 550,
+      "origin": "MOCK"
+    },
+    {
+      "date": "2026-11-15",
+      "client_id": "C-211",
+      "supplier_name": "Supplier 11",
+      "iban": "CY98002001000000000055500011",
+      "amount": 590,
+      "origin": "MOCK"
+    }
+  ]
+}

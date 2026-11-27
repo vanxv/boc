@@ -1,0 +1,105 @@
+{
+  "client": {
+    "id": "C-001",
+    "name": "Andreas Food Distribution Ltd",
+    "city": "Nicosia"
+  },
+  "suppliers": [
+    {
+      "id": "S-KYR",
+      "name": "Kyriakou Fresh Dairy Ltd",
+      "phone": "+357 22 000 101",
+      "phone_source": "Jinius",
+      "in_jinius": false,
+      "confirmed_ibans": [
+        "CY07002001000000357000410001"
+      ],
+      "template": {
+        "body_font": "Times-Roman",
+        "producer": "Kyriakou Invoicing 3.2",
+        "creator": "Kyriakou ERP"
+      }
+    },
+    {
+      "id": "S-TRO",
+      "name": "Troodos Spring Water Ltd",
+      "phone": "+357 25 000 102",
+      "phone_source": "Jinius",
+      "in_jinius": false,
+      "confirmed_ibans": [
+        "CY77002001000000357000410002"
+      ],
+      "template": {
+        "body_font": "Helvetica",
+        "producer": "SimplyBooks CY 5.0",
+        "creator": "SimplyBooks CY"
+      }
+    },
+    {
+      "id": "S-MES",
+      "name": "Mesaoria Dry Goods Ltd",
+      "phone": "+357 22 000 103",
+      "phone_source": "Jinius",
+      "in_jinius": false,
+      "confirmed_ibans": [
+        "CY50002001000000357000410003",
+        "CY70005001000000088000410003"
+      ],
+      "template": {
+        "body_font": "Helvetica",
+        "producer": "Mesaoria Office 2.1",
+        "creator": "Mesaoria Office"
+      }
+    },
+    {
+      "id": "S-LIM",
+      "name": "Limassol Bakery Supplies Ltd",
+      "phone": "+357 25 000 105",
+      "phone_source": "Jinius",
+      "in_jinius": false,
+      "confirmed_ibans": [
+        "CY93002001000000357000410005"
+      ],
+      "template": {
+        "body_font": "Times-Roman",
+        "producer": "LBS Billing 1.4",
+        "creator": "LBS Billing"
+      }
+    },
+    {
+      "id": "S-PAF",
+      "name": "Paphos Packaging Ltd",
+      "phone": null,
+      "phone_source": null,
+      "in_jinius": false,
+      "confirmed_ibans": [],
+      "template": {
+        "body_font": "Helvetica",
+        "producer": "PackSoft 7",
+        "creator": "PackSoft"
+      }
+    }
+  ],
+  "previous_invoices": [
+    {
+      "supplier_id": "S-KYR",
+      "invoice_no": "INV-K-0466",
+      "pdf": "data/pdfs/S-KYR_INV-K-0466_previous.pdf"
+    },
+    {
+      "supplier_id": "S-TRO",
+      "invoice_no": "TSW-912",
+      "pdf": "data/pdfs/S-TRO_TSW-912_previous.pdf"
+    },
+    {
+      "supplier_id": "S-MES",
+      "invoice_no": "MDG 1512",
+      "pdf": "data/pdfs/S-MES_MDG_1512_previous.pdf"
+    },
+    {
+      "supplier_id": "S-LIM",
+      "invoice_no": "LBS/2026/323",
+      "pdf": "data/pdfs/S-LIM_LBS-2026-323_previous.pdf"
+    }
+  ]
+}

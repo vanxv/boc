@@ -1,0 +1,305 @@
+"""Генератор синтетических данных для Jinius Guard.
+
+Подготовка до хакатона (решение п. 6 в BRIEF.md): это генератор данных, не код приложения.
+Все компании, IBAN и суммы вымышленные. IBAN валидны по контрольной сумме ISO 13616,
+но счета не существуют.
+
+Что создаёт:
+  data/fixtures/suppliers.json         эталон поставщиков (телефон, подтверждённые IBAN)
+  data/fixtures/payments_history.json  история платежей клиента (как в выписке BoC)
+  data/fixtures/invoices_today.json    счета платёжного дня (PDF из почты, поля уже разобраны)
+  data/fixtures/emails.json            текст писем, с которыми пришли PDF
+  data/mock/network_payments.json      MOCK: платежи других клиентов банка
+  data/pdfs/*.pdf                      прошлые счета, сегодняшние счета, подделка
+
+Запуск: .venv/bin/python tools/synthetic_data/make_fixtures.py
+"""
+from __future__ import annotations
+
+import io
+import json
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from pypdf import PdfReader, PdfWriter
+from reportlab import rl_config
+from reportlab.lib.pagesizes import A4
+from reportlab.pdfgen import canvas
+
+rl_config.invariant = 1  # одинаковые байты при каждом запуске
+
+ROOT = Path(__file__).resolve().parents[2]
+FIX = ROOT / "data" / "fixtures"
+MOCK = ROOT / "data" / "mock"
+PDFS = ROOT / "data" / "pdfs"
+
+CLIENT = {"id": "C-001", "name": "Andreas Food Distribution Ltd", "city": "Nicosia"}
+PAY_DAY = date(2026, 11, 27)
+
+
+# ---------- IBAN ----------
+def make_iban(country: str, bban: str) -> str:
+    """IBAN с правильными контрольными цифрами (mod 97)."""
+    digits = "".join(str(int(ch, 36)) for ch in bban + country + "00")
+    check = 98 - int(digits) % 97
+    return f"{country}{check:02d}{bban}"
+
+
+def cy_iban(bank: str, account: str) -> str:
+    # CY: 3 цифры банка + 5 цифр отделения + 16 символов счёта
+    return make_iban("CY", bank + "00100" + account.rjust(16, "0"))
+
+
+BOC, HELLENIC = "002", "005"
+IBAN = {
+    "kyriakou_boc": cy_iban(BOC, "357000410001"),
+    "troodos_boc": cy_iban(BOC, "357000410002"),
+    "troodos_hellenic": cy_iban(HELLENIC, "88000410002"),  # легитимная смена банка
+    "mesaoria_boc": cy_iban(BOC, "357000410003"),
+    "mesaoria_hellenic": cy_iban(HELLENIC, "88000410003"),  # второй рабочий счёт
+    "limassol_boc": cy_iban(BOC, "357000410005"),
+    "paphos_boc": cy_iban(BOC, "357000410006"),
+    "fraud_lt": make_iban("LT", "39990" + "00000410099"),  # счёт мошенника
+}
+
+
+# ---------- поставщики ----------
+SUPPLIERS = [
+    {"id": "S-KYR", "name": "Kyriakou Fresh Dairy Ltd", "phone": "+357 22 000 101",
+     "phone_source": "Jinius", "in_jinius": False,
+     "confirmed_ibans": [IBAN["kyriakou_boc"]],
+     "template": {"body_font": "Times-Roman", "producer": "Kyriakou Invoicing 3.2", "creator": "Kyriakou ERP"}},
+    {"id": "S-TRO", "name": "Troodos Spring Water Ltd", "phone": "+357 25 000 102",
+     "phone_source": "Jinius", "in_jinius": False,
+     "confirmed_ibans": [IBAN["troodos_boc"]],
+     "template": {"body_font": "Helvetica", "producer": "SimplyBooks CY 5.0", "creator": "SimplyBooks CY"}},
+    {"id": "S-MES", "name": "Mesaoria Dry Goods Ltd", "phone": "+357 22 000 103",
+     "phone_source": "Jinius", "in_jinius": False,
+     "confirmed_ibans": [IBAN["mesaoria_boc"], IBAN["mesaoria_hellenic"]],
+     "template": {"body_font": "Helvetica", "producer": "Mesaoria Office 2.1", "creator": "Mesaoria Office"}},
+    {"id": "S-LIM", "name": "Limassol Bakery Supplies Ltd", "phone": "+357 25 000 105",
+     "phone_source": "Jinius", "in_jinius": False,
+     "confirmed_ibans": [IBAN["limassol_boc"]],
+     "template": {"body_font": "Times-Roman", "producer": "LBS Billing 1.4", "creator": "LBS Billing"}},
+    {"id": "S-PAF", "name": "Paphos Packaging Ltd", "phone": None,
+     "phone_source": None, "in_jinius": False, "confirmed_ibans": [],
+     "template": {"body_font": "Helvetica", "producer": "PackSoft 7", "creator": "PackSoft"}},
+]
+SUP = {s["id"]: s for s in SUPPLIERS}
+
+
+# ---------- история платежей ----------
+def history() -> list[dict]:
+    rows: list[dict] = []
+    fridays = [PAY_DAY - timedelta(weeks=w) for w in range(14, 0, -1)]  # 14 пятниц до сегодня
+    kyr_amounts = [1180, 1215.5, 1240, 1195, 1260, 1230.4, 1205, 1250, 1222, 1190, 1275, 1210, 1235.8, 1248]
+    lim_amounts = [410, 395.2, 420, 405, 430, 415, 398, 412.6, 425, 418, 402, 409, 433, 421]
+    for i, d in enumerate(fridays):
+        rows.append(_pay(d, "S-KYR", IBAN["kyriakou_boc"], kyr_amounts[i], f"INV-K-{440 + i * 2:04d}"))
+        rows.append(_pay(d, "S-LIM", IBAN["limassol_boc"], lim_amounts[i], f"LBS/{2026}/{310 + i}"))
+        if i % 2 == 0:
+            rows.append(_pay(d, "S-TRO", IBAN["troodos_boc"], 286 + i * 3, f"TSW-{900 + i}"))
+            ib = IBAN["mesaoria_boc"] if (i // 2) % 2 == 0 else IBAN["mesaoria_hellenic"]
+            rows.append(_pay(d, "S-MES", ib, 640 + i * 11.5, f"MDG {1500 + i}"))
+    return rows
+
+
+def _pay(d: date, sid: str, iban: str, amount: float, ref: str) -> dict:
+    return {"date": d.isoformat(), "client_id": CLIENT["id"], "supplier_id": sid,
+            "supplier_name": SUP[sid]["name"], "iban": iban, "amount": round(amount, 2),
+            "currency": "EUR", "reference": ref, "status": "executed", "source": "BoC statement (synthetic)"}
+
+
+# ---------- MOCK: другие клиенты банка ----------
+def network_mock() -> dict:
+    """MOCK. В тестовой среде Jinius нет данных других клиентов, поэтому они смоделированы.
+
+    Счёт мошенника встречается у 3 других клиентов от 3 разных «поставщиков» за 5 дней.
+    Новый IBAN Troodos (легитимный) встречается у 1 другого клиента от того же поставщика,
+    это не должно давать сигнал.
+    """
+    p = []
+    fraud = IBAN["fraud_lt"]
+    for k, (cid, sname, d) in enumerate([
+        ("C-104", "Larnaca Fish Market Ltd", "2026-11-22"),
+        ("C-117", "Famagusta Olive Oil Co", "2026-11-24"),
+        ("C-123", "Akamas Citrus Ltd", "2026-11-26"),
+    ]):
+        p.append({"date": d, "client_id": cid, "supplier_name": sname, "iban": fraud,
+                  "amount": 2100 + k * 350, "origin": "MOCK"})
+    p.append({"date": "2026-11-25", "client_id": "C-131", "supplier_name": "Troodos Spring Water Ltd",
+              "iban": IBAN["troodos_hellenic"], "amount": 310, "origin": "MOCK"})
+    for k in range(12):  # фон: обычные платежи других клиентов
+        p.append({"date": (PAY_DAY - timedelta(days=1 + k)).isoformat(), "client_id": f"C-{200 + k}",
+                  "supplier_name": f"Supplier {k}", "iban": cy_iban(BOC, f"5550{k:04d}"),
+                  "amount": 150 + k * 40, "origin": "MOCK"})
+    return {"origin": "MOCK",
+            "note": "Смоделированные платежи других клиентов BoC. В тестовой среде Jinius таких данных нет.",
+            "payments": p}
+
+
+# ---------- PDF ----------
+LAYOUT = {  # координаты шаблона, общие для всех поставщиков (в пунктах, A4)
+    "name": (50, 780), "addr": (50, 764), "title": (430, 780), "no": (430, 760), "date": (430, 746),
+    "bill": (50, 700), "table_y": 640, "total": (380, 520),
+    "bank_label": (50, 460), "iban": (50, 444), "bank": (50, 430), "footer": (50, 60),
+}
+
+
+def draw_invoice(sup: dict, inv: dict, iban: str, bank_name: str) -> bytes:
+    font = sup["template"]["body_font"]
+    bold = "Times-Bold" if font.startswith("Times") else "Helvetica-Bold"
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    L = LAYOUT
+    c.setFont(bold, 16); c.drawString(*L["name"], sup["name"])
+    c.setFont(font, 9); c.drawString(*L["addr"], "Synthetic address, Nicosia, Cyprus · VAT CY00000000X")
+    c.setFont(bold, 14); c.drawString(*L["title"], "INVOICE")
+    c.setFont(font, 10)
+    c.drawString(*L["no"], f"No: {inv['invoice_no']}")
+    c.drawString(*L["date"], f"Date: {inv['date']}")
+    c.drawString(*L["bill"], f"Bill to: {CLIENT['name']}, {CLIENT['city']}")
+    y = L["table_y"]
+    c.setFont(bold, 10); c.drawString(50, y, "Description"); c.drawString(380, y, "Amount, EUR")
+    c.setFont(font, 10)
+    for desc, amt in inv["lines"]:
+        y -= 16
+        c.drawString(50, y, desc); c.drawRightString(470, y, f"{amt:,.2f}")
+    c.setFont(bold, 11); c.drawString(*L["total"], f"Total: EUR {inv['amount']:,.2f}")
+    c.setFont(bold, 10); c.drawString(*L["bank_label"], "Bank details")
+    c.setFont(font, 10)
+    c.drawString(*L["iban"], f"IBAN: {_spaced(iban)}")
+    c.drawString(*L["bank"], f"Bank: {bank_name}")
+    c.setFont(font, 8); c.drawString(*L["footer"], "Synthetic test document for BoC Fintech Hackathon 7.0. Not a real invoice.")
+    c.showPage(); c.save()
+    return buf.getvalue()
+
+
+def _spaced(iban: str) -> str:
+    return " ".join(iban[i:i + 4] for i in range(0, len(iban), 4))
+
+
+def _pdf_date(dt: datetime) -> str:
+    return dt.strftime("D:%Y%m%d%H%M%S+02'00'")
+
+
+def save_genuine(path: Path, raw: bytes, sup: dict, created: datetime) -> None:
+    """Счёт, как его выпускает программа поставщика: один проход, даты создания и изменения равны."""
+    w = PdfWriter(clone_from=PdfReader(io.BytesIO(raw)))
+    w.add_metadata({"/Producer": sup["template"]["producer"], "/Creator": sup["template"]["creator"],
+                    "/CreationDate": _pdf_date(created), "/ModDate": _pdf_date(created),
+                    "/Title": "Invoice (synthetic)"})
+    with open(path, "wb") as f:
+        w.write(f)
+
+
+def save_forgery(src: Path, dst: Path, new_iban: str, new_bank: str, edited: datetime) -> None:
+    """Подделка: мошенник правит настоящий PDF в редакторе.
+
+    Поверх строк IBAN и банка — белые прямоугольники, сверху новый текст другим шрифтом
+    (Courier). Сохранение инкрементальное: исходные байты остаются, правка дописывается в конец,
+    поэтому в файле два %%EOF. Старый IBAN остаётся в текстовом слое под прямоугольником.
+    """
+    L = LAYOUT
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    c.setFillColorRGB(1, 1, 1)
+    c.rect(L["iban"][0] - 1, L["iban"][1] - 3, 330, 13, stroke=0, fill=1)
+    c.rect(L["bank"][0] - 1, L["bank"][1] - 3, 330, 13, stroke=0, fill=1)
+    c.setFillColorRGB(0, 0, 0)
+    c.setFont("Courier", 10)
+    c.drawString(L["iban"][0], L["iban"][1], f"IBAN: {_spaced(new_iban)}")
+    c.drawString(L["bank"][0], L["bank"][1], f"Bank: {new_bank}")
+    c.showPage(); c.save()
+    overlay = PdfReader(io.BytesIO(buf.getvalue())).pages[0]
+
+    w = PdfWriter(str(src), incremental=True)
+    w.pages[0].merge_page(overlay)
+    w.add_metadata({"/Producer": "QuickPDF Editor 9.1", "/ModDate": _pdf_date(edited)})
+    with open(dst, "wb") as f:
+        w.write(f)
+
+
+# ---------- счета ----------
+def invoices() -> tuple[list[dict], list[dict], list[dict]]:
+    """Возвращает (прошлые счета для шаблона, счета платёжного дня, письма)."""
+    previous = [
+        ("S-KYR", "INV-K-0466", "2026-11-16", [("Fresh milk 1L x 600", 780.0), ("Halloumi 250g x 180", 468.0)], IBAN["kyriakou_boc"], "Bank of Cyprus"),
+        ("S-TRO", "TSW-912", "2026-11-09", [("Spring water 1.5L x 60 packs", 298.0)], IBAN["troodos_boc"], "Bank of Cyprus"),
+        ("S-MES", "MDG 1512", "2026-11-09", [("Rice 5kg x 40", 380.0), ("Lentils 1kg x 120", 383.0)], IBAN["mesaoria_hellenic"], "Hellenic Bank"),
+        ("S-LIM", "LBS/2026/323", "2026-11-16", [("Flour 25kg x 12", 421.0)], IBAN["limassol_boc"], "Bank of Cyprus"),
+    ]
+    today = [
+        # (case, sid, no, date, lines, iban, bank, email)
+        ("red_forgery", "S-KYR", "INV-K-0471", "2026-11-23",
+         [("Fresh milk 1L x 900", 1170.0), ("Halloumi 250g x 220", 572.0), ("Yoghurt 1kg x 49", 98.0)],
+         IBAN["kyriakou_boc"], "Bank of Cyprus", "E-1"),
+        ("green_normal", "S-LIM", "LBS/2026/324", "2026-11-23", [("Flour 25kg x 12", 418.0)],
+         IBAN["limassol_boc"], "Bank of Cyprus", "E-2"),
+        ("yellow_bank_change", "S-TRO", "TSW-914", "2026-11-23", [("Spring water 1.5L x 62 packs", 308.0)],
+         IBAN["troodos_hellenic"], "Hellenic Bank", "E-3"),
+        ("green_multi_iban", "S-MES", "MDG 1514", "2026-11-23", [("Rice 5kg x 40", 380.0), ("Chickpeas 1kg x 110", 343.1)],
+         IBAN["mesaoria_hellenic"], "Hellenic Bank", "E-4"),
+        ("yellow_new_supplier", "S-PAF", "PP-0001", "2026-11-24", [("Cardboard boxes x 500", 365.0)],
+         IBAN["paphos_boc"], "Bank of Cyprus", "E-5"),
+    ]
+    emails = [
+        {"id": "E-1", "from": "accounts@kyriakou-fresh-dairy.example", "subject": "URGENT: new bank details",
+         "body": "Dear customer, our bank account has changed. Please settle invoice INV-K-0471 today to the new account in the attached invoice. Urgent, thank you."},
+        {"id": "E-2", "from": "billing@limassol-bakery.example", "subject": "Invoice LBS/2026/324",
+         "body": "Please find attached our invoice for this week's delivery."},
+        {"id": "E-3", "from": "office@troodos-water.example", "subject": "Invoice TSW-914 and new bank account",
+         "body": "From December we bank with Hellenic Bank. The new account is shown on the attached invoice. You can confirm by calling our office."},
+        {"id": "E-4", "from": "sales@mesaoria-goods.example", "subject": "Invoice MDG 1514",
+         "body": "Invoice attached, payment terms as usual."},
+        {"id": "E-5", "from": "hello@paphos-packaging.example", "subject": "First order invoice",
+         "body": "Thank you for your first order. Invoice PP-0001 attached."},
+    ]
+    return previous, today, emails
+
+
+def main() -> None:
+    for d in (FIX, MOCK, PDFS):
+        d.mkdir(parents=True, exist_ok=True)
+
+    previous, today, emails = invoices()
+
+    prev_rows = []
+    for sid, no, d, lines, iban, bank in previous:
+        sup = SUP[sid]
+        inv = {"invoice_no": no, "date": d, "lines": lines, "amount": round(sum(a for _, a in lines), 2)}
+        path = PDFS / f"{sid}_{no.replace('/', '-').replace(' ', '_')}_previous.pdf"
+        save_genuine(path, draw_invoice(sup, inv, iban, bank), sup, datetime.fromisoformat(d + "T09:30:00"))
+        prev_rows.append({"supplier_id": sid, "invoice_no": no, "pdf": str(path.relative_to(ROOT))})
+
+    rows = []
+    for case, sid, no, d, lines, iban, bank, email in today:
+        sup = SUP[sid]
+        inv = {"invoice_no": no, "date": d, "lines": lines, "amount": round(sum(a for _, a in lines), 2)}
+        base = f"{sid}_{no.replace('/', '-').replace(' ', '_')}"
+        genuine = PDFS / f"{base}_genuine.pdf"
+        save_genuine(genuine, draw_invoice(sup, inv, iban, bank), sup, datetime.fromisoformat(d + "T10:15:00"))
+        pdf, shown_iban = genuine, iban
+        if case == "red_forgery":
+            pdf = PDFS / f"{base}_forged.pdf"
+            save_forgery(genuine, pdf, IBAN["fraud_lt"], "Baltic Quick Pay UAB", datetime(2026, 11, 25, 14, 2))
+            shown_iban = IBAN["fraud_lt"]
+        rows.append({"id": f"PDF-{len(rows) + 1}", "case": case, "client_id": CLIENT["id"],
+                     "supplier_id": sid, "supplier_name": sup["name"], "invoice_no": no, "date": d,
+                     "amount": inv["amount"], "currency": "EUR", "iban": shown_iban,
+                     "pdf": str(pdf.relative_to(ROOT)), "email_id": email, "channel": "email_pdf"})
+
+    _dump(FIX / "suppliers.json", {"client": CLIENT, "suppliers": SUPPLIERS, "previous_invoices": prev_rows})
+    _dump(FIX / "payments_history.json", history())
+    _dump(FIX / "invoices_today.json", {"pay_day": PAY_DAY.isoformat(), "invoices": rows})
+    _dump(FIX / "emails.json", emails)
+    _dump(MOCK / "network_payments.json", network_mock())
+    print(f"OK: {len(rows)} счетов на сегодня, {len(prev_rows)} прошлых, PDF в {PDFS.relative_to(ROOT)}")
+
+
+def _dump(path: Path, obj) -> None:
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

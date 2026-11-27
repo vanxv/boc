@@ -1,0 +1,80 @@
+{
+  "pay_day": "2026-11-27",
+  "invoices": [
+    {
+      "id": "PDF-1",
+      "case": "red_forgery",
+      "client_id": "C-001",
+      "supplier_id": "S-KYR",
+      "supplier_name": "Kyriakou Fresh Dairy Ltd",
+      "invoice_no": "INV-K-0471",
+      "date": "2026-11-23",
+      "amount": 1840.0,
+      "currency": "EUR",
+      "iban": "LT693999000000410099",
+      "pdf": "data/pdfs/S-KYR_INV-K-0471_forged.pdf",
+      "email_id": "E-1",
+      "channel": "email_pdf"
+    },
+    {
+      "id": "PDF-2",
+      "case": "green_normal",
+      "client_id": "C-001",
+      "supplier_id": "S-LIM",
+      "supplier_name": "Limassol Bakery Supplies Ltd",
+      "invoice_no": "LBS/2026/324",
+      "date": "2026-11-23",
+      "amount": 418.0,
+      "currency": "EUR",
+      "iban": "CY93002001000000357000410005",
+      "pdf": "data/pdfs/S-LIM_LBS-2026-324_genuine.pdf",
+      "email_id": "E-2",
+      "channel": "email_pdf"
+    },
+    {
+      "id": "PDF-3",
+      "case": "yellow_bank_change",
+      "client_id": "C-001",
+      "supplier_id": "S-TRO",
+      "supplier_name": "Troodos Spring Water Ltd",
+      "invoice_no": "TSW-914",
+      "date": "2026-11-23",
+      "amount": 308.0,
+      "currency": "EUR",
+      "iban": "CY97005001000000088000410002",
+      "pdf": "data/pdfs/S-TRO_TSW-914_genuine.pdf",
+      "email_id": "E-3",
+      "channel": "email_pdf"
+    },
+    {
+      "id": "PDF-4",
+      "case": "green_multi_iban",
+      "client_id": "C-001",
+      "supplier_id": "S-MES",
+      "supplier_name": "Mesaoria Dry Goods Ltd",
+      "invoice_no": "MDG 1514",
+      "date": "2026-11-23",
+      "amount": 723.1,
+      "currency": "EUR",
+      "iban": "CY70005001000000088000410003",
+      "pdf": "data/pdfs/S-MES_MDG_1514_genuine.pdf",
+      "email_id": "E-4",
+      "channel": "email_pdf"
+    },
+    {
+      "id": "PDF-5",
+      "case": "yellow_new_supplier",
+      "client_id": "C-001",
+      "supplier_id": "S-PAF",
+      "supplier_name": "Paphos Packaging Ltd",
+      "invoice_no": "PP-0001",
+      "date": "2026-11-24",
+      "amount": 365.0,
+      "currency": "EUR",
+      "iban": "CY66002001000000357000410006",
+      "pdf": "data/pdfs/S-PAF_PP-0001_genuine.pdf",
+      "email_id": "E-5",
+      "channel": "email_pdf"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+"""Разбор IBAN: страна, код банка, проверка контрольной суммы."""
+from __future__ import annotations
+
+# Длина кода банка в начале BBAN для стран, которые встречаются в данных.
+BANK_CODE_LEN = {"CY": 3, "GR": 3, "LT": 5, "LV": 4, "EE": 2, "DE": 8, "GB": 4, "IE": 4, "BG": 4, "RO": 4}
+
+BANK_NAMES = {("CY", "002"): "Bank of Cyprus", ("CY", "005"): "Hellenic Bank"}
+
+
+def normalize(iban: str) -> str:
+    return "".join(iban.split()).upper()
+
+
+def is_valid(iban: str) -> bool:
+    s = normalize(iban)
+    if len(s) < 15 or not s[:2].isalpha():
+        return False
+    digits = "".join(str(int(ch, 36)) for ch in s[4:] + s[:4])
+    return int(digits) % 97 == 1
+
+
+def country(iban: str) -> str:
+    return normalize(iban)[:2]
+
+
+def bank_code(iban: str) -> str:
+    s = normalize(iban)
+    return s[4:4 + BANK_CODE_LEN.get(s[:2], 4)]
+
+
+def bank_name(iban: str) -> str:
+    return BANK_NAMES.get((country(iban), bank_code(iban)), f"банк {bank_code(iban)}")
+
+
+def masked(iban: str) -> str:
+    """Для экрана: чужой IBAN целиком не показываем."""
+    s = normalize(iban)
+    return f"{s[:4]} … {s[-4:]}"
