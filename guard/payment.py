@@ -1,0 +1,111 @@
+"""Оплата: бэкенд сам решает, что можно платить. Список id из браузера — только запрос.
+
+Два разных механизма (не путать):
+  * дубль счёта — стабильная идентичность документа (покупатель + поставщик + номер), см. signals.duplicate;
+  * повторное исполнение перевода — batch_id и EndToEndId, см. Ledger.
+"""
+from __future__ import annotations
+
+import hashlib
+from dataclasses import dataclass, field
+from decimal import Decimal
+from xml.etree import ElementTree as ET
+
+from . import iban as ib
+from .data import Context
+from .money import D, fmt
+from .risk import assess
+
+PENDING, PAID, UNPAID = "pending", "paid", "unpaid"
+NS = "urn:iso:std:iso:20022:tech:xsd:pain.001.001.03"
+
+
+def doc_key(inv: dict) -> tuple[str, str, str]:
+    """Идентичность счёта: покупатель + поставщик + номер. Сумма и IBAN — не часть ключа."""
+    return inv["client_id"], inv["supplier_id"], inv["invoice_no"]
+
+
+@dataclass
+class Ledger:
+    """payment_status по ключу документа + журнал. Хранится отдельно от risk_level."""
+    status: dict[tuple, str] = field(default_factory=dict)
+    batches: dict[str, dict] = field(default_factory=dict)
+    journal: list[dict] = field(default_factory=list)
+
+    def of(self, inv: dict) -> str:
+        return self.status.get(doc_key(inv), UNPAID)
+
+
+def confirm_by_call(ctx: Context, inv: dict, ledger: Ledger) -> None:
+    """«Подтверждено звонком»: IBAN становится эталоном. Снимает только предупреждения о
+    реквизитах (новый IBAN, первый платёж); PDF, сеть, дубли, сумма проверяются как раньше."""
+    sup = ctx.suppliers[inv["supplier_id"]]
+    sup.setdefault("confirmed_ibans", []).append(inv["iban"])
+    ledger.journal.append({"event": "confirmed_by_call", "invoice": inv["id"], "iban": ib.masked(inv["iban"])})
+
+
+def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = None) -> dict:
+    """Заново оценивает каждый счёт. В файл попадают только зелёные и ещё не оплаченные/не отправленные."""
+    by_id = {x["id"]: x for x in ctx.today}
+    accepted, rejected = [], []
+    for i in dict.fromkeys(ids):  # дубли в запросе схлопываем
+        inv = by_id.get(i)
+        if inv is None:
+            rejected.append({"id": i, "reason": "unknown_invoice"}); continue
+        if ledger.of(inv) != UNPAID:
+            rejected.append({"id": i, "reason": f"payment_status_{ledger.of(inv)}"}); continue
+        d = assess(inv, ctx)
+        if d.level != "green":
+            rejected.append({"id": i, "reason": f"risk_{d.level}"}); continue
+        accepted.append(inv)
+    if not accepted:
+        return {"batch_id": None, "accepted": [], "rejected": rejected, "xml": None}
+    batch_id = batch_id or "B-" + hashlib.sha1("|".join(sorted(x["id"] for x in accepted)).encode()).hexdigest()[:10]
+    xml = build_pain001(accepted, ctx, batch_id)
+    for inv in accepted:
+        ledger.status[doc_key(inv)] = PENDING
+    ledger.batches[batch_id] = {"status": "submitted", "ids": [x["id"] for x in accepted]}
+    ledger.journal.append({"event": "batch_submitted", "batch_id": batch_id, "ids": [x["id"] for x in accepted]})
+    return {"batch_id": batch_id, "accepted": [x["id"] for x in accepted], "rejected": rejected, "xml": xml}
+
+
+def execute(batch_id: str, ctx: Context, ledger: Ledger) -> None:
+    """MOCK-исполнение: submitted → executed, счета → paid."""
+    b = ledger.batches[batch_id]
+    b["status"] = "executed"
+    by_id = {x["id"]: x for x in ctx.today}
+    for i in b["ids"]:
+        ledger.status[doc_key(by_id[i])] = PAID
+
+
+def build_pain001(invoices: list[dict], ctx: Context, batch_id: str) -> str:
+    """pain.001: суммы только Decimal; CtrlSum = точная сумма транзакций; EndToEndId уникален."""
+    total = sum((D(x["amount"]) for x in invoices), Decimal("0"))
+    ET.register_namespace("", NS)
+    q = lambda t: f"{{{NS}}}{t}"
+    root = ET.Element(q("Document"))
+    init = ET.SubElement(root, q("CstmrCdtTrfInitn"))
+    hdr = ET.SubElement(init, q("GrpHdr"))
+    ET.SubElement(hdr, q("MsgId")).text = batch_id
+    ET.SubElement(hdr, q("NbOfTxs")).text = str(len(invoices))
+    ET.SubElement(hdr, q("CtrlSum")).text = fmt(total)
+    pmt = ET.SubElement(init, q("PmtInf"))
+    ET.SubElement(pmt, q("PmtInfId")).text = batch_id
+    ET.SubElement(pmt, q("NbOfTxs")).text = str(len(invoices))
+    ET.SubElement(pmt, q("CtrlSum")).text = fmt(total)
+    for inv in invoices:
+        tx = ET.SubElement(pmt, q("CdtTrfTxInf"))
+        ET.SubElement(ET.SubElement(tx, q("PmtId")), q("EndToEndId")).text = f"{batch_id}-{inv['id']}"
+        amt = ET.SubElement(ET.SubElement(tx, q("Amt")), q("InstdAmt"), Ccy=inv["currency"])
+        amt.text = fmt(inv["amount"])
+        ET.SubElement(ET.SubElement(tx, q("Cdtr")), q("Nm")).text = inv["supplier_name"]
+        ET.SubElement(ET.SubElement(ET.SubElement(tx, q("CdtrAcct")), q("Id")), q("IBAN")).text = ib.normalize(inv["iban"])
+        ET.SubElement(ET.SubElement(ET.SubElement(tx, q("RmtInf")), q("Strd")), q("CdtrRefInf")).append(
+            _ref(q, inv["invoice_no"]))
+    return ET.tostring(root, encoding="unicode")
+
+
+def _ref(q, no: str):
+    e = ET.Element(q("Ref"))
+    e.text = no
+    return e

@@ -8,6 +8,7 @@ from datetime import date
 
 from . import iban as ib
 from .data import Context
+from .money import D, q
 
 
 @dataclass
@@ -68,7 +69,9 @@ def iban_context(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
             points += w["bank"]
             parts.append(f"другой банк ({ib.bank_name(current)})")
             facts["bank_change"] = True
-    paid_before = any(ib.normalize(p["iban"]) == current for p in ctx.history if p["client_id"] == ctx.client_id)
+    confirmed = {ib.normalize(x) for x in ctx.suppliers.get(invoice["supplier_id"], {}).get("confirmed_ibans", [])}
+    paid_before = current in confirmed or any(
+        ib.normalize(p["iban"]) == current for p in ctx.history if p["client_id"] == ctx.client_id)
     if not paid_before:
         points += w["first_payment"]
         parts.append("первый платёж на этот IBAN")
@@ -82,11 +85,11 @@ def atypical_amount(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
     hist = sorted(ctx.supplier_history(invoice["supplier_id"]), key=lambda p: p["date"])[-c["last_n"]:]
     if len(hist) < c["min_history"]:
         return SignalResult("atypical_amount", False, facts={"history_payments": len(hist)})
-    median = statistics.median(p["amount"] for p in hist)
-    facts = {"median": round(median, 2), "factor": c["factor"]}
-    if invoice["amount"] > c["factor"] * median:
+    median = q(statistics.median(D(p["amount"]) for p in hist))
+    facts = {"median": float(median), "factor": c["factor"]}
+    if D(invoice["amount"]) > D(c["factor"]) * median:
         return SignalResult("atypical_amount", True, c["weight"],
-                            f"сумма €{invoice['amount']:,.2f} выше обычной (медиана €{median:,.2f})", facts)
+                            f"сумма €{q(invoice['amount']):,.2f} выше обычной (медиана €{median:,.2f})", facts)
     return SignalResult("atypical_amount", False, facts=facts)
 
 
@@ -105,16 +108,27 @@ def urgency(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
 
 
 def duplicate(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
-    """Тот же номер счёта у того же поставщика: уже оплачен или пришёл второй раз сегодня."""
-    sid, no = invoice["supplier_id"], invoice["invoice_no"]
-    paid = any(p["reference"] == no for p in ctx.supplier_history(sid))
+    """Повторный счёт. Идентичность документа: покупатель + поставщик + номер счёта.
+
+    Сумма и IBAN в ключ не входят: если они у повторного счёта другие, это не новый счёт,
+    а изменённый документ (частый приём мошенников), и он тоже стоп.
+    """
+    buyer, sid, no = invoice.get("client_id", ctx.client_id), invoice["supplier_id"], invoice["invoice_no"]
     ids = [x["id"] for x in ctx.today]
     pos = ids.index(invoice["id"]) if invoice["id"] in ids else len(ids)
-    earlier_today = [x for x in ctx.today[:pos] if x["supplier_id"] == sid and x["invoice_no"] == no]
-    if paid or earlier_today:
-        where = "уже оплачен" if paid else "сегодня пришёл второй раз"
-        return SignalResult("duplicate", True, 0, f"счёт {no} {where}", {"paid_before": paid})
-    return SignalResult("duplicate", False)
+    prior = [{"amount": p["amount"], "iban": p["iban"]} for p in ctx.supplier_history(sid)
+             if p["reference"] == no and p["client_id"] == buyer]
+    prior_today = [{"amount": x["amount"], "iban": x["iban"]} for x in ctx.today[:pos]
+                   if x.get("client_id", ctx.client_id) == buyer and x["supplier_id"] == sid
+                   and x["invoice_no"] == no]
+    if not (prior or prior_today):
+        return SignalResult("duplicate", False)
+    paid = bool(prior)
+    modified = any(D(o["amount"]) != D(invoice["amount"]) or ib.normalize(o["iban"]) != ib.normalize(invoice["iban"])
+                   for o in prior + prior_today)
+    where = "уже оплачен" if paid else "сегодня пришёл второй раз"
+    text = f"счёт {no} {where}" + (", но сумма или IBAN в нём изменены" if modified else "")
+    return SignalResult("duplicate", True, 0, text, {"paid_before": paid, "modified": modified})
 
 
 def days_inclusive(first: date, last: date) -> int:

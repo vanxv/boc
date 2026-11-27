@@ -122,3 +122,113 @@ def test_decision_does_not_use_llm(day):
     ctx, inv = day
     assess(inv["red_forgery"], ctx)
     assert not {"anthropic", "openai"} & set(sys.modules)
+
+
+# ---------- платежи и исправления по ревью ----------
+
+import copy as _copy
+from decimal import Decimal
+
+from guard import payment as pm
+from guard.money import D
+
+
+def _fresh(day):
+    ctx, inv = day
+    c = _copy.copy(ctx)
+    c.suppliers = _copy.deepcopy(ctx.suppliers)
+    return c, inv
+
+
+def test_duplicate_key_ignores_amount_and_iban(day):
+    ctx, inv = _fresh(day)
+    first = inv["green_normal"]
+    changed = {**first, "id": "PDF-98", "amount": 999.0, "iban": mf.IBAN["fraud_lt"]}
+    ctx.today = ctx.today + [changed]
+    d = assess(changed, ctx)
+    assert d.level == "red" and "изменены" in d.line
+
+
+def test_confirm_only_clears_details_signals(day):
+    ctx, inv = _fresh(day)
+    x = inv["yellow_bank_change"]
+    ledger = pm.Ledger()
+    pm.confirm_by_call(ctx, x, ledger)
+    d = assess(x, ctx)
+    assert not ({"details_changed", "iban_context"} & fired(d))
+    # дубль после подтверждения по-прежнему красный
+    dup = {**x, "id": "PDF-97"}
+    ctx.today = ctx.today + [dup]
+    assert assess(dup, ctx).level == "red"
+    # сеть и PDF не снимаются подтверждением
+    r = inv["red_forgery"]
+    pm.confirm_by_call(ctx, r, ledger)
+    assert assess(r, ctx).level == "red"
+
+
+def test_backend_rejects_red_even_if_id_sent(day):
+    ctx, inv = _fresh(day)
+    ledger = pm.Ledger()
+    res = pm.pay([inv["red_forgery"]["id"], inv["green_normal"]["id"], "NOPE"], ctx, ledger)
+    assert res["accepted"] == [inv["green_normal"]["id"]]
+    assert {r["id"]: r["reason"] for r in res["rejected"]} == {inv["red_forgery"]["id"]: "risk_red",
+                                                               "NOPE": "unknown_invoice"}
+    assert "LT69" not in res["xml"] and "Kyriakou" not in res["xml"]
+
+
+def test_pending_invoice_cannot_be_paid_twice(day):
+    ctx, inv = _fresh(day)
+    ledger = pm.Ledger()
+    gid = inv["green_normal"]["id"]
+    assert pm.pay([gid], ctx, ledger)["accepted"] == [gid]
+    again = pm.pay([gid], ctx, ledger)
+    assert again["accepted"] == [] and again["rejected"][0]["reason"] == "payment_status_pending"
+    pm.execute(next(iter(ledger.batches)), ctx, ledger)
+    assert pm.pay([gid], ctx, ledger)["rejected"][0]["reason"] == "payment_status_paid"
+
+
+def test_pain001_sum_is_exact_decimal(day):
+    ctx, inv = _fresh(day)
+    invs = [{**inv["green_normal"], "id": f"X{i}", "amount": a} for i, a in enumerate([0.1, 0.2, 0.3])]
+    xml = pm.build_pain001(invs, ctx, "B-T")
+    assert "<CtrlSum>0.60</CtrlSum>" in xml.replace(f' xmlns="{pm.NS}"', "") or ">0.60<" in xml
+    assert D(0.1) + D(0.2) == Decimal("0.3")
+
+
+# ---------- регрессии: IBAN нет или он с ошибкой ----------
+
+def test_missing_iban_is_yellow_and_renders(day):
+    from guard.risk import render
+    ctx, inv = day
+    x = copy.deepcopy(inv["green_normal"])
+    x["iban"] = None
+    d = assess(x, ctx)
+    assert d.level == "yellow" and "no_iban" in d.floors
+    assert d.line.startswith("В счёте нет IBAN")
+    assert not any(s.error for s in d.signals), "сигналы, которым нужен IBAN, пропускаются, а не падают"
+    assert "IBAN —" in render(d, x)
+
+
+def test_invalid_iban_checksum_is_yellow(day):
+    ctx, inv = day
+    x = copy.deepcopy(inv["green_normal"])
+    good = x["iban"]
+    x["iban"] = good[:-1] + ("0" if good[-1] != "0" else "1")  # одна цифра не та
+    d = assess(x, ctx)
+    assert d.level == "yellow" and "invalid_iban" in d.floors
+    assert "контрольная сумма" in d.line
+
+
+def test_spaced_lowercase_iban_is_same_iban(day):
+    ctx, inv = day
+    x = copy.deepcopy(inv["green_normal"])
+    raw = x["iban"]
+    x["iban"] = " ".join(raw[i:i + 4] for i in range(0, len(raw), 4)).lower()
+    assert assess(x, ctx).level == "green"
+
+
+def test_non_ascii_iban_is_invalid_not_crash():
+    from guard.iban import is_valid
+    assert not is_valid("CY93ΑΒΓ2001000000357000410005")
+    assert not is_valid("")
+    assert not is_valid(None)

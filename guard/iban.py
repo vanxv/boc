@@ -7,13 +7,13 @@ BANK_CODE_LEN = {"CY": 3, "GR": 3, "LT": 5, "LV": 4, "EE": 2, "DE": 8, "GB": 4, 
 BANK_NAMES = {("CY", "002"): "Bank of Cyprus", ("CY", "005"): "Hellenic Bank"}
 
 
-def normalize(iban: str) -> str:
-    return "".join(iban.split()).upper()
+def normalize(iban: str | None) -> str:
+    return "".join((iban or "").split()).upper()
 
 
 def is_valid(iban: str) -> bool:
     s = normalize(iban)
-    if len(s) < 15 or not s[:2].isalpha():
+    if len(s) < 15 or len(s) > 34 or not s[:2].isalpha() or not s[2:4].isdigit() or not (s.isascii() and s.isalnum()):
         return False
     digits = "".join(str(int(ch, 36)) for ch in s[4:] + s[:4])
     return int(digits) % 97 == 1
@@ -35,4 +35,6 @@ def bank_name(iban: str) -> str:
 def masked(iban: str) -> str:
     """Для экрана: чужой IBAN целиком не показываем."""
     s = normalize(iban)
+    if len(s) < 8:
+        return "—"
     return f"{s[:4]} … {s[-4:]}"

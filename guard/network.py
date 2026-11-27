@@ -39,9 +39,10 @@ def network(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
             and p["client_id"] != ctx.client_id
             and since <= date.fromisoformat(p["date"]) <= ctx.pay_day]
     # Платежи тому же поставщику у других клиентов — норма, их не считаем.
-    other = [p for p in hits if p["supplier_name"].strip().lower() != invoice["supplier_name"].strip().lower()]
+    own = (invoice.get("supplier_name") or "").strip().lower()
+    other = [p for p in hits if (p.get("supplier_name") or "").strip().lower() != own]
     clients = {p["client_id"] for p in other}
-    suppliers = {p["supplier_name"].strip().lower() for p in other}
+    suppliers = {(p.get("supplier_name") or "").strip().lower() for p in other}
     facts = {"matches": len(other), "clients": len(clients), "suppliers": len(suppliers),
              "window_days": c["window_days"], "same_supplier_matches": len(hits) - len(other)}
     if other:

@@ -15,7 +15,7 @@
     "path": "/v1/accounts/{id}/statement",
     "status": 200,
     "ms": 388,
-    "origin": "live"
+    "origin": "MOCK"
   },
   {
     "ts": "2026-11-29T16:40:11Z",
@@ -24,7 +24,7 @@
     "path": "/v1/accounts",
     "status": 200,
     "ms": 205,
-    "origin": "live"
+    "origin": "MOCK"
   },
   {
     "ts": "2026-11-29T16:40:10Z",
@@ -33,6 +33,6 @@
     "path": "/invoices?status=open",
     "status": 200,
     "ms": 301,
-    "origin": "replay"
+    "origin": "MOCK"
   }
 ]

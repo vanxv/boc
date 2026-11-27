@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from . import iban as ib
 from .config import make_config
 from .data import Context
+from .money import q
 from .network import network
 from .pdf_forensics import pdf_forensics
 from .signals import (SignalResult, atypical_amount, details_changed, duplicate, iban_context,
@@ -40,6 +41,18 @@ LEVEL_RU = {"green": "зелёный", "yellow": "жёлтый", "red": "кра�
 # Порядок фактов в строке объяснения: сначала то, что понятно владельцу без пояснений.
 LINE_ORDER = ["duplicate", "details_changed", "network", "pdf_forensics", "iban_context", "atypical_amount", "urgency"]
 LINE_MAX = 3
+
+# Сигналы, которым нужен IBAN. Если IBAN нет или он с ошибкой, они не запускаются.
+NEEDS_IBAN = {"details_changed", "iban_context", "network", "pdf_forensics"}
+
+
+def _iban_problem(invoice: dict) -> str | None:
+    raw = invoice.get("iban")
+    if not raw or not str(raw).strip():
+        return "no_iban"
+    if not ib.is_valid(str(raw)):
+        return "invalid_iban"
+    return None
 
 
 @dataclass
@@ -72,7 +85,7 @@ def _run(name: str, invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
 
 
 def _action(level: str, invoice: dict, ctx: Context, new_iban: bool) -> str:
-    sup = ctx.suppliers.get(invoice["supplier_id"], {})
+    sup = ctx.suppliers.get(invoice.get("supplier_id"), {})
     phone, src = sup.get("phone"), sup.get("phone_source")
     call = (f"позвоните поставщику по номеру из {src}: {phone} (не по номеру из письма)" if phone
             else "позвоните поставщику по номеру из договора или с его сайта, не из письма")
@@ -88,14 +101,16 @@ def _action(level: str, invoice: dict, ctx: Context, new_iban: bool) -> str:
 def assess(invoice: dict, ctx: Context, cfg: dict | None = None) -> Decision:
     cfg = cfg or make_config()
     enabled = [n for n in SIGNALS if cfg["signals"][n]["enabled"]]
-    results = [_run(n, invoice, ctx, cfg) for n in enabled]
+    iban_problem = _iban_problem(invoice)
+    results = [SignalResult(n, False, facts={"skipped": iban_problem}) if iban_problem and n in NEEDS_IBAN
+               else _run(n, invoice, ctx, cfg) for n in enabled]
     by_id = {r.id: r for r in results}
 
     score = sum(r.points for r in results if r.fired)
     rc = cfg["risk"]
     level = "red" if score >= rc["red_from"] else "yellow" if score >= rc["green_below"] else "green"
 
-    floors = []
+    floors = [iban_problem] if iban_problem else []
     dc = by_id.get("details_changed")
     new_iban = bool(dc and dc.facts.get("new_iban"))
     if new_iban:
@@ -119,6 +134,10 @@ def assess(invoice: dict, ctx: Context, cfg: dict | None = None) -> Decision:
     # Одна строка: до LINE_MAX фактов по LINE_ORDER, затем причины нижних границ и упавшие проверки.
     parts = [r.text for r in sorted((r for r in results if r.fired and r.text), key=lambda r: LINE_ORDER.index(r.id))]
     parts = parts[:LINE_MAX]
+    if iban_problem == "no_iban":
+        parts.insert(0, "в счёте нет IBAN — реквизиты не проверить")
+    elif iban_problem == "invalid_iban":
+        parts.insert(0, "IBAN в счёте с ошибкой: контрольная сумма не сходится")
     if "no_history" in floors:
         parts.append("у этого поставщика ещё нет истории платежей")
     elif new_iban and not (dc and dc.fired):
@@ -130,7 +149,7 @@ def assess(invoice: dict, ctx: Context, cfg: dict | None = None) -> Decision:
     line = line[0].upper() + line[1:]
 
     uses_mock = any(r.fired and r.origin == "MOCK" for r in results)
-    return Decision(invoice["id"], level, score, line, _action(level, invoice, ctx, new_iban),
+    return Decision(invoice.get("id", ""), level, score, line, _action(level, invoice, ctx, new_iban),
                     results, floors, uses_mock)
 
 
@@ -138,7 +157,7 @@ def render(d: Decision, invoice: dict) -> str:
     """Текст карточки для консоли и логов."""
     mock = "  [MOCK: данные других клиентов смоделированы]" if d.uses_mock else ""
     out = [f"{LEVEL_RU[d.level].upper():8} {d.score:>3}  {invoice['supplier_name']} · {invoice['invoice_no']} · "
-           f"€{invoice['amount']:,.2f} · IBAN {ib.masked(invoice['iban'])}",
+           f"€{q(invoice['amount']):,.2f} · IBAN {ib.masked(invoice['iban'])}",
            f"         {d.line}{mock}", f"         {d.action}"]
     out += [f"           · {a['text']}" + (f" ({a['detail']})" if a.get("detail") else "") for a in d.anomalies]
     out += [f"           ! {s.id}: {s.error}" for s in d.signals if s.error]

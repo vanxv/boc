@@ -18,11 +18,9 @@
       "invoice_no": "INV-K-0471",
       "amount": 1840.0,
       "channel": "email_pdf",
-      "origin": "fixture",
+      "origin": "FIXTURE",
       "iban_masked": "LT69 … 0099",
-      "level": "red",
       "score": 150,
-      "status": "stopped",
       "line": "IBAN не совпадает с 14 прошлыми платежами этому поставщику; этот IBAN встречался у 3 других клиентов за 5 дней (MOCK); блок с IBAN набран другим шрифтом",
       "action": "Остановлен до оплаты. Не платите, пока не проверите: позвоните поставщику по номеру из Jinius: +357 22 000 101 (не по номеру из письма). Если в банке будет «почти совпадение» или «не совпадает» — это не опечатка: не продолжайте без звонка.",
       "anomalies": [
@@ -56,7 +54,9 @@
           "text": "файл изменён через 2 дня после создания"
         }
       ],
-      "uses_mock": true
+      "uses_mock": true,
+      "risk_level": "red",
+      "payment_status": "unpaid"
     },
     {
       "id": "PDF-2",
@@ -64,15 +64,15 @@
       "invoice_no": "LBS/2026/324",
       "amount": 418.0,
       "channel": "email_pdf",
-      "origin": "fixture",
+      "origin": "FIXTURE",
       "iban_masked": "CY93 … 0005",
-      "level": "green",
       "score": 0,
-      "status": "ready",
       "line": "Без сигналов по 7 проверкам",
       "action": "Можно оплатить.",
       "anomalies": [],
-      "uses_mock": false
+      "uses_mock": false,
+      "risk_level": "green",
+      "payment_status": "unpaid"
     },
     {
       "id": "PDF-3",
@@ -80,15 +80,15 @@
       "invoice_no": "TSW-914",
       "amount": 308.0,
       "channel": "email_pdf",
-      "origin": "fixture",
+      "origin": "FIXTURE",
       "iban_masked": "CY97 … 0002",
-      "level": "yellow",
       "score": 55,
-      "status": "to_confirm",
       "line": "IBAN не совпадает с 7 прошлыми платежами этому поставщику; другой банк (Hellenic Bank); первый платёж на этот IBAN",
       "action": "Подтвердите реквизиты перед оплатой: позвоните поставщику по номеру из Jinius: +357 25 000 102 (не по номеру из письма). Если в банке будет «почти совпадение» или «не совпадает» — это не опечатка: не продолжайте без звонка.",
       "anomalies": [],
-      "uses_mock": false
+      "uses_mock": false,
+      "risk_level": "yellow",
+      "payment_status": "unpaid"
     },
     {
       "id": "PDF-4",
@@ -96,15 +96,15 @@
       "invoice_no": "MDG 1514",
       "amount": 723.1,
       "channel": "email_pdf",
-      "origin": "fixture",
+      "origin": "FIXTURE",
       "iban_masked": "CY70 … 0003",
-      "level": "green",
       "score": 0,
-      "status": "ready",
       "line": "Без сигналов по 7 проверкам",
       "action": "Можно оплатить.",
       "anomalies": [],
-      "uses_mock": false
+      "uses_mock": false,
+      "risk_level": "green",
+      "payment_status": "unpaid"
     },
     {
       "id": "PDF-5",
@@ -112,15 +112,15 @@
       "invoice_no": "PP-0001",
       "amount": 365.0,
       "channel": "email_pdf",
-      "origin": "fixture",
+      "origin": "FIXTURE",
       "iban_masked": "CY66 … 0006",
-      "level": "yellow",
       "score": 10,
-      "status": "to_confirm",
       "line": "Первый платёж на этот IBAN; у этого поставщика ещё нет истории платежей",
       "action": "Подтвердите реквизиты перед оплатой: позвоните поставщику по номеру из договора или с его сайта, не из письма.",
       "anomalies": [],
-      "uses_mock": false
+      "uses_mock": false,
+      "risk_level": "yellow",
+      "payment_status": "unpaid"
     }
   ]
 }
