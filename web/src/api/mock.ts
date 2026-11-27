@@ -34,7 +34,8 @@ async function loadSession(): Promise<MockSession> {
   for (const invoice of state.day.invoices) {
     // Upgrade confirmations saved by the original scaffold within this tab.
     if (invoice.risk_level === 'green' && invoice.line === 'Supplier details confirmed by phone') {
-      Object.assign(invoice, confirmedResults[invoice.id] ?? { score: 0 })
+      const result = confirmedResults[invoice.id]
+      if (result) Object.assign(invoice, result)
     }
   }
   return state
@@ -95,10 +96,8 @@ export const mockApi: GuardApi = {
     if (invoice.risk_level !== 'yellow' || invoice.payment_status !== 'unpaid') {
       throw new ApiError(409, 'Only unpaid yellow invoices can be confirmed')
     }
-    const result = confirmedResults[id] ?? {
-      risk_level: 'green', score: 0,
-      line: `Supplier details confirmed by phone. Original findings: ${invoice.line}`,
-    }
+    const result = confirmedResults[id]
+    if (!result) throw new ApiError(409, 'No confirmed demo result for this invoice')
     Object.assign(invoice, result)
     invoice.action = invoice.anomalies.length
       ? 'Review the remaining file findings before payment.'

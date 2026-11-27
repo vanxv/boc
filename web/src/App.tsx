@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Activity, CalendarDays, ShieldCheck } from 'lucide-react'
 import { api, USE_MOCK } from '@/api/client'
 import { toast } from 'sonner'
@@ -10,6 +10,9 @@ import { InvoiceTable } from '@/components/InvoiceTable'
 import { PaymentSummary } from '@/components/PaymentSummary'
 import { Card } from '@/components/ui/card'
 
+import { useBatchPayment } from './useBatchPayment'
+import { BatchPayment } from './components/BatchPayment'
+
 export default function App() {
   const [snapshot, setSnapshot] = useState<{ day: Day; loadedAt: Date }>()
   const [loadFailed, setLoadFailed] = useState(false)
@@ -18,11 +21,34 @@ export default function App() {
   const mutating = useRef(false)
   const generation = useRef(0)
 
-  async function applyDecision(invoice: Invoice, decision: Decision) {
-    if (mutating.current || loadFailed) return
+  function begin() {
+    if (mutating.current || loadFailed) return false
     mutating.current = true
     generation.current++
     setBusy(true)
+    return true
+  }
+  function end() {
+    mutating.current = false
+    setBusy(false)
+  }
+  const refreshDay = useCallback(async () => {
+    const version = ++generation.current
+    try {
+      const day = await api.getDay()
+      if (version === generation.current) {
+        setSnapshot({ day, loadedAt: new Date() })
+        setLoadFailed(false)
+      }
+    } catch {
+      if (version === generation.current) setLoadFailed(true)
+      throw new Error('Could not refresh the payment day.')
+    }
+  }, [])
+  const batch = useBatchPayment(refreshDay, begin, end)
+
+  async function applyDecision(invoice: Invoice, decision: Decision) {
+    if (batch.locked || !begin()) return
     let applied = false
     try {
       await api[decision](invoice.id)
@@ -31,47 +57,31 @@ export default function App() {
       toast.error(error instanceof ApiError && error.status === 409 ? error.message : 'Could not confirm the outcome. Check the refreshed invoice.')
     }
     try {
-      const day = await api.getDay()
-      setSnapshot({ day, loadedAt: new Date() })
-      setLoadFailed(false)
+      await refreshDay()
       if (applied) toast.success(decision === 'confirm' ? 'Supplier details confirmed' : 'Invoice marked as not to be paid')
     } catch {
       setLoadFailed(true)
       toast.error('Could not refresh the payment day.')
     } finally {
-      mutating.current = false
-      setBusy(false)
+      end()
     }
   }
 
   useEffect(() => {
-    let active = true
     let loading = false
-
     async function refresh() {
       if (loading || mutating.current) return
-      const version = generation.current
       loading = true
-      try {
-        const day = await api.getDay()
-        if (active && version === generation.current) {
-          setSnapshot({ day, loadedAt: new Date() })
-          setLoadFailed(false)
-        }
-      } catch {
-        if (active && version === generation.current) setLoadFailed(true)
-      } finally {
-        loading = false
-      }
+      try { await refreshDay() } catch { /* Offline state is set by refreshDay. */ }
+      finally { loading = false }
     }
-
     void refresh()
     const timer = USE_MOCK ? undefined : window.setInterval(refresh, 5_000)
     return () => {
-      active = false
+      generation.current++
       window.clearInterval(timer)
     }
-  }, [])
+  }, [refreshDay])
 
   const day = snapshot?.day
   return <div className="flex min-h-screen flex-col">
@@ -99,7 +109,8 @@ export default function App() {
       </div>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,22%)]">
         <div className="grid min-w-0 gap-5">
-          {day ? <><PaymentSummary summary={day.summary} /><InvoiceTable invoices={day.invoices} disabled={busy || loadFailed} onDecision={applyDecision} /></>
+          {day ? <><PaymentSummary summary={day.summary} /><BatchPayment invoices={day.invoices} batch={batch} disabled={busy || loadFailed} />
+              <InvoiceTable invoices={day.invoices} uncertainIds={batch.payment && !batch.payment.response ? batch.payment.ids : []} disabled={busy || loadFailed || batch.locked} onDecision={applyDecision} /></>
             : <Card role="status" className="p-6 shadow-none">{loadFailed ? 'Invoice data is unavailable.' : 'Loading invoices…'}</Card>}
         </div>
         <Card className="overflow-hidden shadow-none">

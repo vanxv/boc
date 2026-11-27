@@ -1,0 +1,42 @@
+import { useState } from 'react'
+import { WalletCards } from 'lucide-react'
+import type { Invoice } from '@/api/types'
+import { Button } from './ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger } from './ui/dialog'
+
+export const eur = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' })
+
+export function PaymentDialog({ invoices, disabled, onConfirm }: {
+  invoices: Invoice[]; disabled: boolean; onConfirm: (ids: string[]) => void
+}) {
+  const [review, setReview] = useState<Invoice[] | null>(null)
+  const reviewed = review ?? invoices
+  const changed = review !== null && (review.length !== invoices.length || review.some(item =>
+    !invoices.some(current => current.id === item.id && current.amount === item.amount && current.supplier === item.supplier)))
+  const recipients = new Map<string, number>()
+  let total = 0
+  for (const invoice of reviewed) {
+    const cents = Math.round(invoice.amount * 100)
+    recipients.set(invoice.supplier, (recipients.get(invoice.supplier) ?? 0) + cents)
+    total += cents
+  }
+  const unavailable = disabled || !invoices.length
+  return <Dialog open={review !== null} onOpenChange={open => setReview(open ? invoices : null)}>
+    <DialogTrigger asChild><Button disabled={unavailable}><WalletCards />Pay ready invoices ({invoices.length})</Button></DialogTrigger>
+    <DialogContent className="max-h-[90vh] overflow-auto">
+      <DialogTitle>Confirm batch payment</DialogTitle>
+      <DialogDescription>Paid through Jinius Remittance and 1bank. You confirm the whole batch.</DialogDescription>
+      <div className="rounded-lg border bg-background p-4">
+        <p className="text-sm text-muted-foreground">Payment total</p>
+        <strong className="block text-3xl tabular-nums">{eur.format(total / 100)}</strong>
+        <p className="mt-1 text-sm">{reviewed.length} {reviewed.length === 1 ? 'invoice' : 'invoices'} · {recipients.size} {recipients.size === 1 ? 'recipient' : 'recipients'}</p>
+      </div>
+      <h3 className="font-semibold">Recipients</h3>
+      <ul className="divide-y">{[...recipients].map(([supplier, cents]) => <li key={supplier} className="flex justify-between gap-3 py-2">{supplier}<strong>{eur.format(cents / 100)}</strong></li>)}</ul>
+      <p className="text-sm text-muted-foreground">Invoices under review or stopped before payment are excluded.</p>
+      {changed && <p role="alert">Invoice details changed. Reopen the dialog to review the updated batch.</p>}
+      <DialogFooter><Button variant="outline" onClick={() => setReview(null)}>Cancel</Button>
+        <Button disabled={unavailable || changed} onClick={() => { setReview(null); onConfirm(reviewed.map(i => i.id)) }}>Confirm payment</Button></DialogFooter>
+    </DialogContent>
+  </Dialog>
+}

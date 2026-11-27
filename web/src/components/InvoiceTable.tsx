@@ -15,7 +15,7 @@ const status: Record<PaymentStatus, string> = {
 }
 const finished = (i: Invoice) => i.payment_status === 'paid' || i.payment_status === 'cancelled'
 
-export function InvoiceTable({ invoices, ...controls }: { invoices: Invoice[] } & DecisionControls) {
+export function InvoiceTable({ invoices, uncertainIds, ...controls }: { invoices: Invoice[]; uncertainIds: string[] } & DecisionControls) {
   const [filter, setFilter] = useState<RiskLevel | 'all'>('all')
   const [selectedId, select] = useState<string>()
   const rows = invoices.filter(i => filter === 'all' || i.risk_level === filter)
@@ -51,7 +51,7 @@ export function InvoiceTable({ invoices, ...controls }: { invoices: Invoice[] } 
         <TableCell><span className="rounded-md border px-1.5 py-1 font-mono text-xs">{i.origin}</span></TableCell>
         <TableCell className="text-right font-semibold tabular-nums">{money.format(i.amount)}</TableCell>
         <TableCell><span className={`whitespace-nowrap rounded-md px-2 py-1 font-medium ${risk[i.risk_level].color}`}>{risk[i.risk_level].label}</span></TableCell>
-        <TableCell className={i.payment_status === 'unknown' ? 'text-warning' : ''}>{status[i.payment_status]}</TableCell>
+        <TableCell className={i.payment_status === 'unknown' ? 'text-warning' : ''}>{uncertainIds.includes(i.id) ? 'Sending — outcome unknown' : status[i.payment_status]}</TableCell>
         <TableCell><button aria-label={`View invoice ${i.invoice_no}`} aria-expanded={selectedId === i.id}
           className="grid size-7 cursor-pointer place-items-center rounded-md text-primary hover:bg-muted">{selectedId === i.id ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</button></TableCell>
       </TableRow>
