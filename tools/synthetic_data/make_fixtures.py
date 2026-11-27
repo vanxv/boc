@@ -148,7 +148,7 @@ def network_mock() -> dict:
                   "supplier_name": f"Supplier {k}", "iban": cy_iban(BOC, f"5550{k:04d}"),
                   "amount": 150 + k * 40, "origin": "MOCK"})
     return {"origin": "MOCK",
-            "note": "Смоделированные платежи других клиентов BoC. В тестовой среде Jinius таких данных нет.",
+            "note": "Simulated payments of other BoC clients. The Jinius test environment has no such data.",
             "payments": p}
 
 

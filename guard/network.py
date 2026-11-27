@@ -17,17 +17,11 @@ from .signals import SignalResult, days_inclusive
 
 
 def _clients(n: int) -> str:
-    if n % 10 == 1 and n % 100 != 11:
-        return f"{n} другого клиента"
-    return f"{n} других клиентов"
+    return f"{n} other client" + ("" if n == 1 else "s")
 
 
 def _days(n: int) -> str:
-    if n % 10 == 1 and n % 100 != 11:
-        return f"{n} день"
-    if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14):
-        return f"{n} дня"
-    return f"{n} дней"
+    return f"{n} day" + ("" if n == 1 else "s")
 
 
 def network(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
@@ -51,5 +45,5 @@ def network(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
         facts["first"], facts["last"] = dates[0].isoformat(), dates[-1].isoformat()
     fired = len(clients) >= c["min_clients"] and len(suppliers) >= c["min_suppliers"]
     mark = " (MOCK)" if ctx.network_origin == "MOCK" else ""
-    text = f"этот IBAN встречался у {_clients(len(clients))} за {_days(facts['days'])}{mark}" if fired else ""
+    text = f"this IBAN was seen at {_clients(len(clients))} within {_days(facts['days'])}{mark}" if fired else ""
     return SignalResult("network", fired, c["weight"] if fired else 0, text, facts, origin=ctx.network_origin)

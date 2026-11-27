@@ -31,12 +31,12 @@ SIGNALS = {
 }
 
 FAILED_TEXT = {
-    "details_changed": "сверка с историей", "iban_context": "проверка страны и банка",
-    "network": "проверка по базе банка", "pdf_forensics": "проверка PDF",
-    "atypical_amount": "проверка суммы", "urgency": "проверка письма", "duplicate": "проверка дублей",
+    "details_changed": "history comparison", "iban_context": "country and bank check",
+    "network": "bank network check", "pdf_forensics": "PDF check",
+    "atypical_amount": "amount check", "urgency": "email check", "duplicate": "duplicate check",
 }
 
-LEVEL_RU = {"green": "зелёный", "yellow": "жёлтый", "red": "красный"}
+LEVEL_RU = {"green": "green", "yellow": "yellow", "red": "red"}
 
 # Порядок фактов в строке объяснения: сначала то, что понятно владельцу без пояснений.
 LINE_ORDER = ["duplicate", "details_changed", "network", "pdf_forensics", "iban_context", "atypical_amount", "urgency"]
@@ -87,15 +87,15 @@ def _run(name: str, invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
 def _action(level: str, invoice: dict, ctx: Context, new_iban: bool) -> str:
     sup = ctx.suppliers.get(invoice.get("supplier_id"), {})
     phone, src = sup.get("phone"), sup.get("phone_source")
-    call = (f"позвоните поставщику по номеру из {src}: {phone} (не по номеру из письма)" if phone
-            else "позвоните поставщику по номеру из договора или с его сайта, не из письма")
-    vop = (" Если в банке будет «почти совпадение» или «не совпадает» — это не опечатка: не продолжайте без звонка."
+    call = (f"call the supplier on the number from {src}: {phone} (not the number from the email)" if phone
+            else "call the supplier on the number from the contract or their website, not from the email")
+    vop = (" If the bank shows \"close match\" or \"no match\", it is not a typo: do not proceed without a call."
            if new_iban else "")
     if level == "red":
-        return f"Остановлен до оплаты. Не платите, пока не проверите: {call}.{vop}"
+        return f"Stopped before payment. Do not pay until you verify: {call}.{vop}"
     if level == "yellow":
-        return f"Подтвердите реквизиты перед оплатой: {call}.{vop}"
-    return "Можно оплатить."
+        return f"Confirm the payment details before paying: {call}.{vop}"
+    return "OK to pay."
 
 
 def assess(invoice: dict, ctx: Context, cfg: dict | None = None) -> Decision:
@@ -135,17 +135,17 @@ def assess(invoice: dict, ctx: Context, cfg: dict | None = None) -> Decision:
     parts = [r.text for r in sorted((r for r in results if r.fired and r.text), key=lambda r: LINE_ORDER.index(r.id))]
     parts = parts[:LINE_MAX]
     if iban_problem == "no_iban":
-        parts.insert(0, "в счёте нет IBAN — реквизиты не проверить")
+        parts.insert(0, "the invoice has no IBAN, so the payment details cannot be checked")
     elif iban_problem == "invalid_iban":
-        parts.insert(0, "IBAN в счёте с ошибкой: контрольная сумма не сходится")
+        parts.insert(0, "the invoice IBAN is invalid: checksum mismatch")
     if "no_history" in floors:
-        parts.append("у этого поставщика ещё нет истории платежей")
+        parts.append("this supplier has no payment history yet")
     elif new_iban and not (dc and dc.fired):
-        parts.append("IBAN не совпадает с прошлыми платежами этому поставщику")
-    parts += [f"{FAILED_TEXT[r.id]} не выполнилась" for r in failed]
+        parts.append("IBAN does not match previous payments to this supplier")
+    parts += [f"{FAILED_TEXT[r.id]} failed to run" for r in failed]
     if "checks_disabled" in floors:
-        parts.append("проверки выключены")
-    line = "; ".join(parts) if parts else f"без сигналов по {len(enabled)} проверкам"
+        parts.append("checks are disabled")
+    line = "; ".join(parts) if parts else f"no signals across {len(enabled)} checks"
     line = line[0].upper() + line[1:]
 
     uses_mock = any(r.fired and r.origin == "MOCK" for r in results)
@@ -155,7 +155,7 @@ def assess(invoice: dict, ctx: Context, cfg: dict | None = None) -> Decision:
 
 def render(d: Decision, invoice: dict) -> str:
     """Текст карточки для консоли и логов."""
-    mock = "  [MOCK: данные других клиентов смоделированы]" if d.uses_mock else ""
+    mock = "  [MOCK: other clients' data is simulated]" if d.uses_mock else ""
     out = [f"{LEVEL_RU[d.level].upper():8} {d.score:>3}  {invoice['supplier_name']} · {invoice['invoice_no']} · "
            f"€{q(invoice['amount']):,.2f} · IBAN {ib.masked(invoice['iban'])}",
            f"         {d.line}{mock}", f"         {d.action}"]

@@ -23,9 +23,9 @@ def test_red_forged_pdf_and_mule_iban(day):
     codes = {a["code"] for a in d.anomalies}
     assert {"iban_font", "covered_text", "white_patch", "incremental", "producer_changed",
             "mod_after_create", "template_block"} <= codes
-    assert d.line == ("IBAN не совпадает с 14 прошлыми платежами этому поставщику; "
-                      "этот IBAN встречался у 3 других клиентов за 5 дней (MOCK); "
-                      "блок с IBAN набран другим шрифтом")
+    assert d.line == ("IBAN does not match 14 previous payments to this supplier; "
+                      "this IBAN was seen at 3 other clients within 5 days (MOCK); "
+                      "the IBAN block is set in a different font")
     assert d.uses_mock, "данные других клиентов — MOCK, интерфейс обязан это показать"
     net = next(s for s in d.signals if s.id == "network")
     assert net.origin == "MOCK" and net.facts["clients"] == 3 and net.facts["suppliers"] == 3
@@ -35,7 +35,7 @@ def test_green_normal_payment(day):
     ctx, inv = day
     d = assess(inv["green_normal"], ctx)
     assert d.level == "green" and d.score == 0 and not fired(d)
-    assert d.line == "Без сигналов по 7 проверкам"
+    assert d.line == "No signals across 7 checks"
 
 
 def test_yellow_legit_bank_change(day):
@@ -43,7 +43,7 @@ def test_yellow_legit_bank_change(day):
     d = assess(inv["yellow_bank_change"], ctx)
     assert d.level == "yellow" and d.score == 55
     assert fired(d) == {"details_changed", "iban_context"}
-    assert "Подтвердите" in d.action
+    assert "Confirm" in d.action
     net = next(s for s in d.signals if s.id == "network")
     assert not net.fired and net.facts["same_supplier_matches"] == 1  # тот же поставщик у другого клиента — норма
     pdf = next(s for s in d.signals if s.id == "pdf_forensics")
@@ -55,8 +55,8 @@ def test_new_supplier_without_history(day):
     d = assess(inv["yellow_new_supplier"], ctx)
     assert d.level == "yellow"
     assert "no_history" in d.floors
-    assert "нет истории" in d.line
-    assert "договора" in d.action  # телефона в эталоне нет — номер не из письма
+    assert "no payment history" in d.line
+    assert "contract" in d.action  # телефона в эталоне нет — номер не из письма
 
 
 # ---------- ложные срабатывания ----------
@@ -91,14 +91,14 @@ def test_failed_signal_is_never_green(day):
     x["pdf"] = "data/pdfs/missing.pdf"
     d = assess(x, ctx)
     assert d.level == "yellow" and "signal_failed" in d.floors
-    assert "проверка pdf не выполнилась" in d.line.lower()
+    assert "pdf check failed to run" in d.line.lower()
 
 
 def test_all_checks_disabled_is_never_green(day):
     ctx, inv = day
     cfg = make_config({"signals": {n: {"enabled": False} for n in make_config()["signals"]}})
     d = assess(inv["green_normal"], ctx, cfg)
-    assert d.level == "yellow" and d.line == "Проверки выключены"
+    assert d.level == "yellow" and d.line == "Checks are disabled"
 
 
 def test_duplicate_is_always_red(day):
@@ -109,7 +109,7 @@ def test_duplicate_is_always_red(day):
     ctx2.today = ctx.today + [second]
     assert assess(first, ctx2).level == "green"
     d = assess(second, ctx2)
-    assert d.level == "red" and d.line.startswith("Счёт LBS/2026/324 сегодня пришёл второй раз")
+    assert d.level == "red" and d.line.startswith("Invoice LBS/2026/324 arrived a second time today")
 
 
 def test_network_signal_can_be_switched_off(day):
@@ -153,7 +153,7 @@ def test_duplicate_key_ignores_amount_and_iban(day):
     changed = {**first, "id": "PDF-98", "amount": 999.0, "iban": mf.IBAN["fraud_lt"]}
     ctx.today = ctx.today + [changed]
     d = assess(changed, ctx)
-    assert d.level == "red" and "изменены" in d.line
+    assert d.level == "red" and "has changed" in d.line
 
 
 def test_confirm_only_clears_details_signals(day):
@@ -213,7 +213,7 @@ def test_missing_iban_is_yellow_and_renders(day):
     x["iban"] = None
     d = assess(x, ctx)
     assert d.level == "yellow" and "no_iban" in d.floors
-    assert d.line.startswith("В счёте нет IBAN")
+    assert d.line.startswith("The invoice has no IBAN")
     assert not any(s.error for s in d.signals), "сигналы, которым нужен IBAN, пропускаются, а не падают"
     assert "IBAN —" in render(d, x)
 
@@ -225,7 +225,7 @@ def test_invalid_iban_checksum_is_yellow(day):
     x["iban"] = good[:-1] + ("0" if good[-1] != "0" else "1")  # одна цифра не та
     d = assess(x, ctx)
     assert d.level == "yellow" and "invalid_iban" in d.floors
-    assert "контрольная сумма" in d.line
+    assert "checksum" in d.line
 
 
 def test_spaced_lowercase_iban_is_same_iban(day):
