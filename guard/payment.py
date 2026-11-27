@@ -16,7 +16,7 @@ from .data import Context
 from .money import D, fmt
 from .risk import assess
 
-PENDING, PAID, UNPAID, UNKNOWN = "pending", "paid", "unpaid", "unknown"
+PENDING, PAID, UNPAID, UNKNOWN, CANCELLED = "pending", "paid", "unpaid", "unknown", "cancelled"
 # unknown: отправка не подтвердилась (таймаут, обрыв). Деньги могли уйти — повторно не отправляем,
 # пока человек не сверит с 1bank. Автоматического перехода unknown → unpaid нет.
 
@@ -75,6 +75,18 @@ def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = Non
     ledger.batches[batch_id] = {"status": "submitted", "ids": [x["id"] for x in accepted]}
     ledger.journal.append({"event": "batch_submitted", "batch_id": batch_id, "ids": [x["id"] for x in accepted]})
     return {"batch_id": batch_id, "accepted": [x["id"] for x in accepted], "rejected": rejected, "xml": xml}
+
+
+def cancel(ctx: Context, inv: dict, ledger: Ledger) -> None:
+    """«Не платить»: владелец отказывается от красного или жёлтого счёта. Необратимо."""
+    status = ledger.of(inv)
+    if status != UNPAID:
+        raise ValueError(f"payment_status_{status}")
+    level = assess(inv, ctx).level
+    if level == "green":
+        raise ValueError("risk_green")
+    ledger.status[doc_key(inv)] = CANCELLED
+    ledger.journal.append({"event": "cancelled_by_owner", "invoice": inv["id"], "risk_level": level})
 
 
 def mark_unknown(batch_id: str, ctx: Context, ledger: Ledger, reason: str = "timeout") -> None:

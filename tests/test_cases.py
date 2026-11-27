@@ -262,3 +262,17 @@ def test_unknown_after_timeout_blocks_resend(day):
     assert ledger.of(j) == pm.UNKNOWN and ledger.batches[bid]["status"] == pm.UNKNOWN
     again = pm.pay([j["id"]], ctx, ledger)
     assert again["accepted"] == [] and again["rejected"][0]["reason"] == "payment_status_unknown"
+
+
+def test_cancel_red_invoice_blocks_payment(day):
+    import pytest
+    ctx, inv = _fresh(day)
+    ledger = pm.Ledger()
+    red = inv["red_forgery"]
+    pm.cancel(ctx, red, ledger)
+    assert ledger.of(red) == pm.CANCELLED
+    assert pm.pay([red["id"]], ctx, ledger)["rejected"][0]["reason"] == "payment_status_cancelled"
+    with pytest.raises(ValueError, match="payment_status_cancelled"):
+        pm.cancel(ctx, red, ledger)  # отмена необратима и не повторяется
+    with pytest.raises(ValueError, match="risk_green"):
+        pm.cancel(ctx, inv["green_normal"], ledger)  # зелёный отменять незачем
