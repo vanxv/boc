@@ -17,3 +17,8 @@ data/replay/raw/
 
 # Состояние на машине: журнал, подтверждённые звонком IBAN, сессии BoC, пакеты оплаты
 data/state/
+
+# Frontend
+web/node_modules/
+web/dist/
+web/.env*.local

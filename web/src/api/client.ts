@@ -1,0 +1,25 @@
+import { request, requestJson } from './http'
+import { mockApi } from './mock'
+import type { GuardApi } from './types'
+
+export const USE_MOCK = (import.meta.env.VITE_USE_MOCK ?? 'true') === 'true'
+
+const post = { method: 'POST' }
+const serverApi: GuardApi = {
+  getDay: () => requestJson('/api/day'),
+  confirm: (id) => requestJson(`/api/invoices/${encodeURIComponent(id)}/confirm`, post),
+  cancel: (id) => requestJson(`/api/invoices/${encodeURIComponent(id)}/cancel`, post),
+  async resetDemo() {
+    await request('/api/demo/reset', post)
+  },
+  pay: (ids, requestId) => requestJson('/api/pay', {
+    ...post,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids, request_id: requestId }),
+  }),
+  payLookup: (requestId) => requestJson(`/api/pay/${encodeURIComponent(requestId)}`),
+  batchStatus: (id) => requestJson(`/api/batches/${encodeURIComponent(id)}`),
+  getLog: () => requestJson('/api/log'),
+}
+
+export const api = USE_MOCK ? mockApi : serverApi
