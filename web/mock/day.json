@@ -1,0 +1,126 @@
+{
+  "_note": "Снимок настоящего вывода guard.assess для фронтенда, пока нет сервера. origin=fixture.",
+  "pay_day": "2026-11-27",
+  "summary": {
+    "green": 2,
+    "yellow": 2,
+    "red": 1,
+    "checks": 7
+  },
+  "jinius_counter": {
+    "outside": 5,
+    "total": 5
+  },
+  "invoices": [
+    {
+      "id": "PDF-1",
+      "supplier": "Kyriakou Fresh Dairy Ltd",
+      "invoice_no": "INV-K-0471",
+      "amount": 1840.0,
+      "channel": "email_pdf",
+      "origin": "fixture",
+      "iban_masked": "LT69 … 0099",
+      "level": "red",
+      "score": 150,
+      "status": "stopped",
+      "line": "IBAN не совпадает с 14 прошлыми платежами этому поставщику; этот IBAN встречался у 3 других клиентов за 5 дней (MOCK); блок с IBAN набран другим шрифтом",
+      "action": "Остановлен до оплаты. Не платите, пока не проверите: позвоните поставщику по номеру из Jinius: +357 22 000 101 (не по номеру из письма). Если в банке будет «почти совпадение» или «не совпадает» — это не опечатка: не продолжайте без звонка.",
+      "anomalies": [
+        {
+          "code": "iban_font",
+          "text": "блок с IBAN набран другим шрифтом",
+          "detail": "Courier 10 pt; в прошлом счёте и в остальном документе — Times-Roman 10 pt"
+        },
+        {
+          "code": "covered_text",
+          "text": "под новым IBAN в файле остался другой текст"
+        },
+        {
+          "code": "white_patch",
+          "text": "реквизиты закрыты белым прямоугольником"
+        },
+        {
+          "code": "template_block",
+          "text": "шаблон как в прошлом счёте поставщика, а блок реквизитов другой"
+        },
+        {
+          "code": "incremental",
+          "text": "файл дописан поверх исходного (версий в файле: 2)"
+        },
+        {
+          "code": "producer_changed",
+          "text": "файл сделан другой программой (QuickPDF Editor 9.1), прошлые счета — Kyriakou Invoicing 3.2"
+        },
+        {
+          "code": "mod_after_create",
+          "text": "файл изменён через 2 дня после создания"
+        }
+      ],
+      "uses_mock": true
+    },
+    {
+      "id": "PDF-2",
+      "supplier": "Limassol Bakery Supplies Ltd",
+      "invoice_no": "LBS/2026/324",
+      "amount": 418.0,
+      "channel": "email_pdf",
+      "origin": "fixture",
+      "iban_masked": "CY93 … 0005",
+      "level": "green",
+      "score": 0,
+      "status": "ready",
+      "line": "Без сигналов по 7 проверкам",
+      "action": "Можно оплатить.",
+      "anomalies": [],
+      "uses_mock": false
+    },
+    {
+      "id": "PDF-3",
+      "supplier": "Troodos Spring Water Ltd",
+      "invoice_no": "TSW-914",
+      "amount": 308.0,
+      "channel": "email_pdf",
+      "origin": "fixture",
+      "iban_masked": "CY97 … 0002",
+      "level": "yellow",
+      "score": 55,
+      "status": "to_confirm",
+      "line": "IBAN не совпадает с 7 прошлыми платежами этому поставщику; другой банк (Hellenic Bank); первый платёж на этот IBAN",
+      "action": "Подтвердите реквизиты перед оплатой: позвоните поставщику по номеру из Jinius: +357 25 000 102 (не по номеру из письма). Если в банке будет «почти совпадение» или «не совпадает» — это не опечатка: не продолжайте без звонка.",
+      "anomalies": [],
+      "uses_mock": false
+    },
+    {
+      "id": "PDF-4",
+      "supplier": "Mesaoria Dry Goods Ltd",
+      "invoice_no": "MDG 1514",
+      "amount": 723.1,
+      "channel": "email_pdf",
+      "origin": "fixture",
+      "iban_masked": "CY70 … 0003",
+      "level": "green",
+      "score": 0,
+      "status": "ready",
+      "line": "Без сигналов по 7 проверкам",
+      "action": "Можно оплатить.",
+      "anomalies": [],
+      "uses_mock": false
+    },
+    {
+      "id": "PDF-5",
+      "supplier": "Paphos Packaging Ltd",
+      "invoice_no": "PP-0001",
+      "amount": 365.0,
+      "channel": "email_pdf",
+      "origin": "fixture",
+      "iban_masked": "CY66 … 0006",
+      "level": "yellow",
+      "score": 10,
+      "status": "to_confirm",
+      "line": "Первый платёж на этот IBAN; у этого поставщика ещё нет истории платежей",
+      "action": "Подтвердите реквизиты перед оплатой: позвоните поставщику по номеру из договора или с его сайта, не из письма.",
+      "anomalies": [],
+      "uses_mock": false
+    }
+  ]
+}

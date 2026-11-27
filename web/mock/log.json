@@ -1,0 +1,38 @@
+[
+  {
+    "ts": "2026-11-29T16:41:05Z",
+    "service": "Jinius",
+    "method": "POST",
+    "path": "/remittance/batches",
+    "status": 202,
+    "ms": 412,
+    "origin": "MOCK"
+  },
+  {
+    "ts": "2026-11-29T16:40:12Z",
+    "service": "BoC",
+    "method": "GET",
+    "path": "/v1/accounts/{id}/statement",
+    "status": 200,
+    "ms": 388,
+    "origin": "live"
+  },
+  {
+    "ts": "2026-11-29T16:40:11Z",
+    "service": "BoC",
+    "method": "GET",
+    "path": "/v1/accounts",
+    "status": 200,
+    "ms": 205,
+    "origin": "live"
+  },
+  {
+    "ts": "2026-11-29T16:40:10Z",
+    "service": "Jinius",
+    "method": "GET",
+    "path": "/invoices?status=open",
+    "status": 200,
+    "ms": 301,
+    "origin": "replay"
+  }
+]
