@@ -16,7 +16,13 @@ from .data import Context
 from .money import D, fmt
 from .risk import assess
 
-PENDING, PAID, UNPAID = "pending", "paid", "unpaid"
+PENDING, PAID, UNPAID, UNKNOWN = "pending", "paid", "unpaid", "unknown"
+# unknown: отправка не подтвердилась (таймаут, обрыв). Деньги могли уйти — повторно не отправляем,
+# пока человек не сверит с 1bank. Автоматического перехода unknown → unpaid нет.
+
+# Через Jinius Remittance платим только счета Jinius. PDF-счета из почты владелец платит сам
+# в 1bank (там же сработает VoP), пока Jinius не подтвердит, что Remittance платит поставщикам вне платформы.
+REMITTANCE_CHANNELS = {"jinius"}
 NS = "urn:iso:std:iso:20022:tech:xsd:pain.001.001.03"
 
 
@@ -57,6 +63,8 @@ def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = Non
         d = assess(inv, ctx)
         if d.level != "green":
             rejected.append({"id": i, "reason": f"risk_{d.level}"}); continue
+        if inv.get("channel") not in REMITTANCE_CHANNELS:
+            rejected.append({"id": i, "reason": "channel_email_pdf_pay_in_1bank"}); continue
         accepted.append(inv)
     if not accepted:
         return {"batch_id": None, "accepted": [], "rejected": rejected, "xml": None}
@@ -67,6 +75,16 @@ def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = Non
     ledger.batches[batch_id] = {"status": "submitted", "ids": [x["id"] for x in accepted]}
     ledger.journal.append({"event": "batch_submitted", "batch_id": batch_id, "ids": [x["id"] for x in accepted]})
     return {"batch_id": batch_id, "accepted": [x["id"] for x in accepted], "rejected": rejected, "xml": xml}
+
+
+def mark_unknown(batch_id: str, ctx: Context, ledger: Ledger, reason: str = "timeout") -> None:
+    """Отправка не подтвердилась: пакет и его счета → unknown. Повторная оплата заблокирована."""
+    b = ledger.batches[batch_id]
+    b["status"] = UNKNOWN
+    by_id = {x["id"]: x for x in ctx.today}
+    for i in b["ids"]:
+        ledger.status[doc_key(by_id[i])] = UNKNOWN
+    ledger.journal.append({"event": "batch_unknown", "batch_id": batch_id, "reason": reason, "ids": b["ids"]})
 
 
 def execute(batch_id: str, ctx: Context, ledger: Ledger) -> None:

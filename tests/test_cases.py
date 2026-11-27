@@ -140,6 +140,13 @@ def _fresh(day):
     return c, inv
 
 
+def _as_jinius(ctx, inv):
+    """Тот же счёт, но пришедший из Jinius: только такие идут в Remittance."""
+    j = {**inv, "channel": "jinius"}
+    ctx.today = [j if x["id"] == inv["id"] else x for x in ctx.today]
+    return j
+
+
 def test_duplicate_key_ignores_amount_and_iban(day):
     ctx, inv = _fresh(day)
     first = inv["green_normal"]
@@ -168,6 +175,7 @@ def test_confirm_only_clears_details_signals(day):
 
 def test_backend_rejects_red_even_if_id_sent(day):
     ctx, inv = _fresh(day)
+    _as_jinius(ctx, inv["green_normal"])
     ledger = pm.Ledger()
     res = pm.pay([inv["red_forgery"]["id"], inv["green_normal"]["id"], "NOPE"], ctx, ledger)
     assert res["accepted"] == [inv["green_normal"]["id"]]
@@ -178,6 +186,7 @@ def test_backend_rejects_red_even_if_id_sent(day):
 
 def test_pending_invoice_cannot_be_paid_twice(day):
     ctx, inv = _fresh(day)
+    _as_jinius(ctx, inv["green_normal"])
     ledger = pm.Ledger()
     gid = inv["green_normal"]["id"]
     assert pm.pay([gid], ctx, ledger)["accepted"] == [gid]
@@ -232,3 +241,24 @@ def test_non_ascii_iban_is_invalid_not_crash():
     assert not is_valid("CY93ΑΒΓ2001000000357000410005")
     assert not is_valid("")
     assert not is_valid(None)
+
+
+# ---------- оплата: канал и неизвестный исход ----------
+
+def test_pdf_invoice_is_not_sent_to_remittance(day):
+    ctx, inv = _fresh(day)
+    gid = inv["green_normal"]["id"]  # зелёный, но пришёл PDF из почты
+    res = pm.pay([gid], ctx, pm.Ledger())
+    assert res["accepted"] == [] and res["xml"] is None
+    assert res["rejected"] == [{"id": gid, "reason": "channel_email_pdf_pay_in_1bank"}]
+
+
+def test_unknown_after_timeout_blocks_resend(day):
+    ctx, inv = _fresh(day)
+    j = _as_jinius(ctx, inv["green_normal"])
+    ledger = pm.Ledger()
+    bid = pm.pay([j["id"]], ctx, ledger)["batch_id"]
+    pm.mark_unknown(bid, ctx, ledger)
+    assert ledger.of(j) == pm.UNKNOWN and ledger.batches[bid]["status"] == pm.UNKNOWN
+    again = pm.pay([j["id"]], ctx, ledger)
+    assert again["accepted"] == [] and again["rejected"][0]["reason"] == "payment_status_unknown"
