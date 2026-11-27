@@ -1,0 +1,61 @@
+import { useState } from 'react'
+import { ChevronRight } from 'lucide-react'
+import type { Invoice, PaymentStatus, RiskLevel } from '@/api/types'
+import { Card } from './ui/card'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table'
+import { risk } from './PaymentSummary'
+
+const money = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' })
+const rank = { red: 0, yellow: 1, green: 2 }
+const status: Record<PaymentStatus, string> = {
+  unpaid: 'Unpaid', paid: 'Paid', pending: 'Pending', cancelled: 'Not paying (cancelled by owner)',
+  unknown: 'Outcome unknown — check in 1bank before retrying',
+}
+const finished = (i: Invoice) => i.payment_status === 'paid' || i.payment_status === 'cancelled'
+
+export function InvoiceTable({ invoices }: { invoices: Invoice[] }) {
+  const [filter, setFilter] = useState<RiskLevel | 'all'>('all')
+  const [selectedId, select] = useState<string>()
+  const rows = invoices.filter(i => filter === 'all' || i.risk_level === filter)
+    .sort((a, b) => Number(finished(a)) - Number(finished(b)) || rank[a.risk_level] - rank[b.risk_level])
+  const selected = rows.find(i => i.id === selectedId)
+
+  return <Card className="min-w-0 overflow-hidden shadow-none">
+    <div className="px-5 pt-5">
+      <h2 className="text-xl font-semibold">Supplier invoices</h2>
+      <div role="group" aria-label="Filter invoices by risk" className="mt-4 flex flex-wrap gap-1 pb-4">
+        {(['all', 'red', 'yellow', 'green'] as const).map(level =>
+          <button key={level} aria-pressed={filter === level} onClick={() => { setFilter(level); select(undefined) }}
+            className="cursor-pointer rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-primary aria-pressed:text-white">
+            {level === 'all' ? 'All invoices' : risk[level].label}
+          </button>)}
+      </div>
+    </div>
+    <Table className="[&_td]:px-3 [&_td]:py-3 [&_th]:px-3">
+      <TableHeader className="border-y bg-background"><TableRow>
+        {['Supplier', 'Channel', 'Origin', 'Amount', 'Risk level', 'Payment status'].map(label =>
+          <TableHead key={label} className={label === 'Amount' ? 'text-right' : ''}>{label}</TableHead>)}
+        <TableHead><span className="sr-only">Details</span></TableHead>
+      </TableRow></TableHeader>
+      <TableBody>{rows.map(i => <TableRow key={i.id} onClick={() => select(i.id)}
+        data-state={selectedId === i.id ? 'selected' : undefined}
+        className={`cursor-pointer ${finished(i) ? 'text-muted-foreground bg-background' : ''}`}>
+        <TableCell><strong className="block font-semibold">{i.supplier}</strong><span className="text-sm text-muted-foreground">{i.invoice_no}</span></TableCell>
+        <TableCell className="whitespace-nowrap">{i.channel === 'jinius' ? 'Jinius' : 'Email PDF'}</TableCell>
+        <TableCell><span className="rounded-md border px-1.5 py-1 font-mono text-xs">{i.origin}</span></TableCell>
+        <TableCell className="text-right font-semibold tabular-nums">{money.format(i.amount)}</TableCell>
+        <TableCell><span className={`whitespace-nowrap rounded-md px-2 py-1 font-medium ${risk[i.risk_level].color}`}>{risk[i.risk_level].label}</span></TableCell>
+        <TableCell className={i.payment_status === 'unknown' ? 'text-warning' : ''}>{status[i.payment_status]}</TableCell>
+        <TableCell><button aria-label={`View invoice ${i.invoice_no}`} aria-expanded={selectedId === i.id}
+          className="grid size-7 cursor-pointer place-items-center rounded-md text-primary hover:bg-muted"><ChevronRight size={16} /></button></TableCell>
+      </TableRow>)}</TableBody>
+    </Table>
+    {!rows.length && <p role="status" className="p-6 text-muted-foreground">{invoices.length ? 'No invoices match this filter.' : 'No invoices for this payment day.'}</p>}
+    {selected && <section aria-label="Selected invoice" aria-live="polite" className="border-t bg-background p-5">
+      <h3 className="font-semibold">{selected.supplier} · {selected.invoice_no}</h3>
+      <p className="my-2 text-lg">{selected.line}</p>
+      <p className="text-sm text-muted-foreground">Checked by rules · {selected.origin} · {money.format(selected.amount)} · IBAN {selected.iban_masked}</p>
+      {selected.uses_mock && <p className="mt-2 text-sm font-medium">MOCK — other clients' data is simulated</p>}
+    </section>}
+  </Card>
+}
