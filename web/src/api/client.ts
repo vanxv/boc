@@ -2,7 +2,8 @@ import { request, requestJson } from './http'
 import { mockApi } from './mock'
 import type { GuardApi } from './types'
 
-export const USE_MOCK = (import.meta.env.VITE_USE_MOCK ?? 'true') === 'true'
+// The real backend by default. The local mock only on an explicit VITE_USE_MOCK=true (shows "DEMO DATA").
+export const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true'
 
 const post = { method: 'POST' }
 function postJson(body: object): RequestInit {

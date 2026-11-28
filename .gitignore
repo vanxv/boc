@@ -1,5 +1,6 @@
 # Team working documents (brief, pitch, review, research): not published
 *.md
+!README.md
 
 # Python
 .venv/

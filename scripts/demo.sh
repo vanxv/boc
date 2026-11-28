@@ -25,7 +25,8 @@ if [ "${SKIP_WEB:-0}" != "1" ]; then
   (
     cd web
     [ -d node_modules ] || npm ci
-    npm run build
+    # The demo UI must talk to this backend, never to the local mock.
+    VITE_USE_MOCK=false npm run build
   )
 fi
 
