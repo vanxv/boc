@@ -48,7 +48,7 @@ is presented as live.
 | What | API | Origin in the demo |
 |---|---|---|
 | Account and statement | Bank of Cyprus PSD2 AIS sandbox: `oauth2/token`, `subscriptions`, `accounts`, `statement` | **LIVE**, else **REPLAY** (sanitized recording of a real sandbox response), else FIXTURE |
-| Payable invoices | Jinius `GET /v3/invoices/payable` (OAuth client credentials) | **MOCK** — a stub in the format of the Jinius API Technical Guide; the live client is ready and switches on with `JINIUS_CLIENT_ID` / `JINIUS_CLIENT_SECRET` |
+| Payable invoices | Jinius `GET /v3/invoices/payable` (OAuth client credentials) | **LIVE** call to the Jinius Integration Environment with `JINIUS_CLIENT_ID` / `JINIUS_CLIENT_SECRET`. Our test environment has no invoices yet (only a supplier can issue them), so in demo mode an empty answer falls back to a **MOCK** stub in the format of the Jinius API Technical Guide; the feed shows both |
 | Payment | Jinius Remittance `POST /v3/remittances`, `GET /v3/remittances/{processingId}` | **MOCK** — the remittance file (JSON or pain.001.001.03) is built exactly as the guide describes; a simulated channel walks the Jinius statuses |
 | Other clients' payments to the same IBAN | bank-side data | **MOCK** — marked "(MOCK)" in every explanation that uses it |
 | Email PDF invoices, payment history | — | FIXTURE (synthetic, see below) |
@@ -105,7 +105,7 @@ tools/synthetic_data/   generator of all sample data
 scripts/demo.sh         one-command demo
 ```
 
-Tests: `.venv/bin/python -m pytest -q tests` (177 tests, no network). Frontend types:
+Tests: `.venv/bin/python -m pytest -q tests` (178 tests, no network). Frontend types:
 `cd web && npm run typecheck`.
 
 BoC sandbox consent (once, needs the sandbox test user): `.venv/bin/python -m guard.sources.boc_ais setup`.
