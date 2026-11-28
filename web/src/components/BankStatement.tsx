@@ -18,7 +18,7 @@ export function BankStatement({ resetVersion }: { resetVersion: number }) {
     return () => { active = false }
   }, [resetVersion])
 
-  const fetched = statement?.fetched_at ? new Date(statement.fetched_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : null
+  const fetched = statement?.fetched_at ? new Date(statement.fetched_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Nicosia' }) : null
   return <Card className="space-y-2 p-5 shadow-none" aria-labelledby="statement-heading">
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <h2 id="statement-heading" className="flex items-center gap-2 text-lg font-semibold"><Landmark size={18} aria-hidden="true" />Bank account statement</h2>

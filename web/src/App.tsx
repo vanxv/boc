@@ -111,7 +111,7 @@ function Dashboard() {
     <main className="mx-auto w-full max-w-[1512px] flex-1 px-5 py-6 lg:px-9">
       {loadFailed && <div role="alert" className="mb-5 rounded-lg border bg-warning-background p-4 text-warning">
         {USE_MOCK ? 'Could not load demo data' : 'Server offline — data may be out of date'}
-        {snapshot && <p>Last updated {snapshot.loadedAt.toLocaleString('en-GB')}</p>}
+        {snapshot && <p>Last updated {snapshot.loadedAt.toLocaleString('en-GB', { timeZone: 'Europe/Nicosia' })}</p>}
       </div>}
       {batch.resetPending && !busy && <p role="alert" className="mb-5 rounded-lg border bg-warning-background p-4 text-warning">
         Demo reset is unconfirmed. Payment actions are paused until a reset succeeds.
