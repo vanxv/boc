@@ -101,7 +101,8 @@ def test_connection_error_is_also_unknown(day, clock, tmp_path, ids):
 
 
 def test_simulate_timeout_forbidden_in_prod(day, clock, tmp_path):
-    c = TestClient(create_app(Settings(mode="prod", state_dir=tmp_path), clock))
+    c = TestClient(create_app(Settings(mode="prod", state_dir=tmp_path, api_token="t"), clock),
+                   headers={"Authorization": "Bearer t"})
     r = c.post("/api/demo/simulate_timeout", json={"on": True})
     assert r.status_code == 403 and r.json()["detail"]["code"] == "demo_only"
 

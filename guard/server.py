@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+import hmac
 import threading
 import uuid
 from contextlib import asynccontextmanager
@@ -29,6 +30,7 @@ from .config import make_config
 from .data import Context
 from .money import D, q
 from .recorder import Recorder
+from .reconcile import reconcile
 from .remittance import MockRemittance, RemittanceChannel
 from .risk import Decision, assess
 from .settings import Settings, load_settings
@@ -275,6 +277,20 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
     app = FastAPI(title="Jinius Guard", lifespan=lifespan)
     app.state.guard = state
 
+    if settings.mode == "prod" and not settings.api_token:
+        raise RuntimeError("GUARD_API_TOKEN must be set when GUARD_MODE=prod")
+
+    @app.middleware("http")
+    async def _auth(request: Request, call_next):
+        """Bearer-token gate for /api/*. Off only in demo mode without a token. Preflight passes."""
+        if (settings.api_token and request.url.path.startswith("/api/") and request.method != "OPTIONS"):
+            given = request.headers.get("authorization", "")
+            expected = f"Bearer {settings.api_token}"
+            if not hmac.compare_digest(given.encode(), expected.encode()):
+                return JSONResponse(status_code=401, content={"detail": {
+                    "code": "unauthorized", "message": "Missing or invalid API token"}})
+        return await call_next(request)
+
     app.add_middleware(CORSMiddleware, allow_origins=[settings.cors_origin],
                        allow_methods=["*"], allow_headers=["*"])
 
@@ -307,6 +323,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
             if not known and result["batch_id"]:
                 bid = result["batch_id"]
                 state.ledger.batches[bid]["submitted_at"] = state.clock.now().isoformat()
+                # Write the intent BEFORE calling the bank: a crash after the call must leave a
+                # pending batch on disk (settled to "unknown" on restart), never a free-to-repay invoice.
+                save_state(state)
                 try:
                     state.channel.submit(bid, result["xml"])
                 except (TimeoutError, ConnectionError):
@@ -345,6 +364,17 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
                 return statement_payload(state.boc.statement())
             except BocError as exc:
                 raise api_error(502, "boc_error", str(exc)) from exc
+
+    @app.get("/api/reconciliation")
+    def get_reconciliation() -> dict:
+        """Invoices vs the bank statement. Display only; never changes a payment status."""
+        with state.boc_lock:
+            try:
+                st = state.boc.statement()
+            except BocError as exc:
+                raise api_error(502, "boc_error", str(exc)) from exc
+        with state.lock:
+            return {"origin": st.origin, **reconcile(state.invoices, state.ledger, st.rows)}
 
     @app.get("/boc/callback", response_class=HTMLResponse, include_in_schema=False)
     def boc_callback() -> str:

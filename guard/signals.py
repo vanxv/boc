@@ -1,6 +1,7 @@
 """Сигналы по истории платежей и письму. Единый интерфейс: check(invoice, ctx, cfg) -> SignalResult."""
 from __future__ import annotations
 
+import hashlib
 import re
 import statistics
 from dataclasses import dataclass, field
@@ -23,9 +24,32 @@ class SignalResult:
     error: str | None = None            # заполняет runner, если сигнал упал
 
 
+# A phone confirmation of a new IBAN is trusted for this many days, then the IBAN is
+# "new" again and must be re-verified. Reference IBANs without a confirmation date
+# (seed data, bank history) do not expire.
+CONFIRMATION_TTL_DAYS = 180
+
+
+def iban_key(iban: str) -> str:
+    """Stable id of an IBAN for confirmed_at.json, so full IBANs stay in one file only."""
+    return hashlib.sha256(ib.normalize(iban).encode()).hexdigest()[:24]
+
+
+def active_confirmed_ibans(sup: dict, today: date) -> list[str]:
+    """confirmed_ibans minus the phone confirmations older than CONFIRMATION_TTL_DAYS."""
+    stamps = sup.get("confirmed_at", {})
+    out = []
+    for x in sup.get("confirmed_ibans", []):
+        at = stamps.get(iban_key(x))
+        if at and (today - date.fromisoformat(at)).days > CONFIRMATION_TTL_DAYS:
+            continue
+        out.append(x)
+    return out
+
+
 def known_ibans(invoice: dict, ctx: Context) -> set[str]:
     sup = ctx.suppliers.get(invoice["supplier_id"], {})
-    known = {ib.normalize(x) for x in sup.get("confirmed_ibans", [])}
+    known = {ib.normalize(x) for x in active_confirmed_ibans(sup, ctx.pay_day)}
     known |= {ib.normalize(p["iban"]) for p in ctx.supplier_history(invoice["supplier_id"])}
     return known
 
@@ -64,7 +88,7 @@ def iban_context(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
             points += w["bank"]
             parts.append(text("iban_bank_change", bank=ib.bank_name(current)))
             facts["bank_change"] = True
-    confirmed = {ib.normalize(x) for x in ctx.suppliers.get(invoice["supplier_id"], {}).get("confirmed_ibans", [])}
+    confirmed = {ib.normalize(x) for x in active_confirmed_ibans(ctx.suppliers.get(invoice["supplier_id"], {}), ctx.pay_day)}
     paid_before = current in confirmed or any(
         ib.normalize(p["iban"]) == current for p in ctx.history if p["client_id"] == ctx.client_id)
     if not paid_before:
@@ -112,7 +136,7 @@ def duplicate(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
     ids = [x["id"] for x in ctx.today]
     pos = ids.index(invoice["id"]) if invoice["id"] in ids else len(ids)
     prior = [{"amount": p["amount"], "iban": p["iban"]} for p in ctx.supplier_history(sid)
-             if p["reference"] == no and p["client_id"] == buyer]
+             if p["reference"] == no and p["client_id"] == buyer and p.get("invoice_id") != invoice["id"]]
     prior_today = [{"amount": x["amount"], "iban": x["iban"]} for x in ctx.today[:pos]
                    if x.get("client_id", ctx.client_id) == buyer and x["supplier_id"] == sid
                    and x["invoice_no"] == no]

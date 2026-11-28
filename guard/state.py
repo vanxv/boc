@@ -13,15 +13,16 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from . import iban as ib
 from .data import Context
-from .payment import CANCELLED, PAID, PENDING, UNKNOWN, UNPAID, Ledger
+from .payment import CANCELLED, PAID, PENDING, UNKNOWN, UNPAID, Ledger, record_history
 
 SCHEMA_VERSION = 1
 LEDGER, CONFIRMED, JOURNAL = "ledger.json", "confirmed_ibans.json", "journal.jsonl"
+CONFIRMED_AT = "confirmed_at.json"   # {supplier_id: {sha256(iban)[:24]: "YYYY-MM-DD"}}; no full IBANs
 KEEP_ON_RESET = ("boc_session.json",)
 STATUSES = {UNPAID, PENDING, PAID, UNKNOWN, CANCELLED}
 
@@ -90,6 +91,12 @@ def load_state(ctx: Context, state_dir: Path) -> Ledger:
             if not (isinstance(b, dict) and isinstance(b.get("ids"), list) and "status" in b):
                 raise _bad(path, f"bad batch {bid!r}")
         ledger.batches, ledger.requests = batches, requests
+        by_id = {x["id"]: x for x in ctx.today}
+        for b in batches.values():
+            if b["status"] == "executed":
+                for i in b["ids"]:
+                    if i in by_id:
+                        record_history(ctx, by_id[i], b.get("submitted_at"))
 
     path = state_dir / CONFIRMED
     raw = _read_json(path)
@@ -106,6 +113,21 @@ def load_state(ctx: Context, state_dir: Path) -> Ledger:
                 if ib.normalize(x) not in have:
                     sup["confirmed_ibans"].append(x)
                     have.add(ib.normalize(x))
+
+    path = state_dir / CONFIRMED_AT
+    raw = _read_json(path)
+    if raw is not None:
+        if not (isinstance(raw, dict) and all(isinstance(v, dict) and all(isinstance(d, str) for d in v.values())
+                                              for v in raw.values())):
+            raise _bad(path, "expected {supplier_id: {iban_key: date}}")
+        for sid, stamps in raw.items():
+            try:
+                for d in stamps.values():
+                    date.fromisoformat(d)
+            except ValueError as exc:
+                raise _bad(path, str(exc)) from exc
+            if sid in ctx.suppliers:
+                ctx.suppliers[sid].setdefault("confirmed_at", {}).update(stamps)
     return ledger
 
 
@@ -127,6 +149,10 @@ def save_state(ledger: Ledger, ctx: Context, state_dir: Path, now: datetime) -> 
 
     _write_atomic(state_dir / CONFIRMED, json.dumps(
         {sid: s.get("confirmed_ibans", []) for sid, s in ctx.suppliers.items() if s.get("confirmed_ibans")},
+        ensure_ascii=False, indent=2) + "\n")
+
+    _write_atomic(state_dir / CONFIRMED_AT, json.dumps(
+        {sid: s["confirmed_at"] for sid, s in ctx.suppliers.items() if s.get("confirmed_at")},
         ensure_ascii=False, indent=2) + "\n")
 
     fresh = [e for e in ledger.journal if "ts" not in e]

@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from xml.etree import ElementTree as ET
 
 from . import iban as ib
 from .data import Context
 from .money import D, fmt
 from .risk import assess
+from .signals import iban_key
 
 PENDING, PAID, UNPAID, UNKNOWN, CANCELLED = "pending", "paid", "unpaid", "unknown", "cancelled"
 # unknown: отправка не подтвердилась (таймаут, обрыв). Деньги могли уйти — повторно не отправляем,
@@ -23,12 +24,27 @@ PENDING, PAID, UNPAID, UNKNOWN, CANCELLED = "pending", "paid", "unpaid", "unknow
 # Через Jinius Remittance платим только счета Jinius. PDF-счета из почты владелец платит сам
 # в 1bank (там же сработает VoP), пока Jinius не подтвердит, что Remittance платит поставщикам вне платформы.
 REMITTANCE_CHANNELS = {"jinius"}
+ALLOWED_CURRENCIES = {"EUR"}   # pain.001 here is SEPA only
 NS = "urn:iso:std:iso:20022:tech:xsd:pain.001.001.03"
 
 
 def doc_key(inv: dict) -> tuple[str, str, str]:
     """Идентичность счёта: покупатель + поставщик + номер. Сумма и IBAN — не часть ключа."""
     return inv["client_id"], inv["supplier_id"], inv["invoice_no"]
+
+
+def status_key(inv: dict) -> tuple[str, str, str]:
+    """Key of the payment status. Same shape as doc_key, but the invoice id is part of it: an
+    original and its duplicate share the document identity yet each has its own status, so
+    cancelling the duplicate can never cancel the original."""
+    c, s, no = doc_key(inv)
+    return c, s, f"{no}#{inv['id']}"
+
+
+def doc_in_flight(inv: dict, ctx: Context, ledger: "Ledger") -> bool:
+    """True when ANOTHER invoice with the same document identity is already pending, paid or unknown."""
+    return any(x["id"] != inv["id"] and doc_key(x) == doc_key(inv)
+               and ledger.of(x) in (PENDING, PAID, UNKNOWN) for x in ctx.today)
 
 
 @dataclass
@@ -40,7 +56,7 @@ class Ledger:
     requests: dict[str, dict] = field(default_factory=dict)  # request_id → ответ pay()
 
     def of(self, inv: dict) -> str:
-        return self.status.get(doc_key(inv), UNPAID)
+        return self.status.get(status_key(inv), UNPAID)
 
 
 def confirm_by_call(ctx: Context, inv: dict, ledger: Ledger) -> None:
@@ -48,6 +64,7 @@ def confirm_by_call(ctx: Context, inv: dict, ledger: Ledger) -> None:
     реквизитах (новый IBAN, первый платёж); PDF, сеть, дубли, сумма проверяются как раньше."""
     sup = ctx.suppliers[inv["supplier_id"]]
     sup.setdefault("confirmed_ibans", []).append(inv["iban"])
+    sup.setdefault("confirmed_at", {})[iban_key(inv["iban"])] = ctx.pay_day.isoformat()  # re-confirm after the TTL
     ledger.journal.append({"event": "confirmed_by_call", "invoice": inv["id"], "iban": ib.masked(inv["iban"])})
 
 
@@ -82,6 +99,11 @@ def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = No
             rejected.append({"id": i, "reason": "unknown_invoice"}); continue
         if ledger.of(inv) != UNPAID:
             rejected.append({"id": i, "reason": f"payment_status_{ledger.of(inv)}"}); continue
+        if doc_in_flight(inv, ctx, ledger) or any(doc_key(a) == doc_key(inv) for a in accepted):
+            rejected.append({"id": i, "reason": "duplicate_document_in_flight"}); continue
+        bad = invalid_amount_or_currency(inv)
+        if bad:
+            rejected.append({"id": i, "reason": bad}); continue
         d = assess(inv, ctx)
         if d.level != "green":
             rejected.append({"id": i, "reason": f"risk_{d.level}"}); continue
@@ -93,10 +115,24 @@ def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = No
     batch_id = batch_id or "B-" + hashlib.sha1("|".join(sorted(x["id"] for x in accepted)).encode()).hexdigest()[:10]
     xml = build_pain001(accepted, ctx, batch_id)
     for inv in accepted:
-        ledger.status[doc_key(inv)] = PENDING
+        ledger.status[status_key(inv)] = PENDING
     ledger.batches[batch_id] = {"status": "submitted", "ids": [x["id"] for x in accepted]}
     ledger.journal.append({"event": "batch_submitted", "batch_id": batch_id, "ids": [x["id"] for x in accepted]})
     return {"batch_id": batch_id, "accepted": [x["id"] for x in accepted], "rejected": rejected, "xml": xml}
+
+
+def invalid_amount_or_currency(inv: dict) -> str | None:
+    """Hard gate at the payment point, independent of risk scoring: amount must be a finite
+    number > 0 and the currency one we can put into a SEPA pain.001."""
+    try:
+        amount = D(inv.get("amount"))
+    except (InvalidOperation, ValueError):
+        return "invalid_amount"
+    if not amount.is_finite() or amount <= 0:
+        return "invalid_amount"
+    if inv.get("currency") not in ALLOWED_CURRENCIES:
+        return "unsupported_currency"
+    return None
 
 
 def confirm(ctx: Context, inv: dict, ledger: Ledger) -> None:
@@ -119,7 +155,7 @@ def cancel(ctx: Context, inv: dict, ledger: Ledger) -> None:
     level = assess(inv, ctx).level
     if level == "green":
         raise ValueError("risk_green")
-    ledger.status[doc_key(inv)] = CANCELLED
+    ledger.status[status_key(inv)] = CANCELLED
     ledger.journal.append({"event": "cancelled_by_owner", "invoice": inv["id"], "risk_level": level})
 
 
@@ -129,7 +165,7 @@ def mark_unknown(batch_id: str, ctx: Context, ledger: Ledger, reason: str = "tim
     b["status"] = UNKNOWN
     by_id = {x["id"]: x for x in ctx.today}
     for i in b["ids"]:
-        ledger.status[doc_key(by_id[i])] = UNKNOWN
+        ledger.status[status_key(by_id[i])] = UNKNOWN
     ledger.journal.append({"event": "batch_unknown", "batch_id": batch_id, "reason": reason, "ids": b["ids"]})
 
 
@@ -139,7 +175,20 @@ def execute(batch_id: str, ctx: Context, ledger: Ledger) -> None:
     b["status"] = "executed"
     by_id = {x["id"]: x for x in ctx.today}
     for i in b["ids"]:
-        ledger.status[doc_key(by_id[i])] = PAID
+        ledger.status[status_key(by_id[i])] = PAID
+        record_history(ctx, by_id[i], b.get("submitted_at"))
+
+
+def record_history(ctx: Context, inv: dict, when: str | None) -> None:
+    """Scoring must see what we paid since the snapshot was loaded: add the executed payment to
+    ctx.history (once). Rows carry invoice_id so the paid invoice is not flagged as its own duplicate."""
+    if any(p.get("invoice_id") == inv["id"] for p in ctx.history):
+        return
+    ctx.history.append({
+        "date": (when or ctx.pay_day.isoformat())[:10], "client_id": inv["client_id"],
+        "supplier_id": inv["supplier_id"], "supplier_name": inv["supplier_name"], "iban": inv["iban"],
+        "amount": inv["amount"], "currency": inv["currency"], "reference": inv["invoice_no"],
+        "status": "executed", "source": "Jinius Guard", "invoice_id": inv["id"]})
 
 
 def build_pain001(invoices: list[dict], ctx: Context, batch_id: str) -> str:

@@ -188,7 +188,8 @@ def test_demo_reset_and_prod_forbidden(day, clock, ids, tmp_path):
     demo.post(f"/api/invoices/{ids['red']}/cancel")
     assert demo.post("/api/demo/reset").status_code == 200
     assert invoices(demo)[ids["red"]]["payment_status"] == "unpaid"
-    prod = TestClient(create_app(Settings(mode="prod", state_dir=tmp_path / "b"), clock))
+    prod = TestClient(create_app(Settings(mode="prod", state_dir=tmp_path / "b", api_token="t"), clock),
+                      headers={"Authorization": "Bearer t"})
     r = prod.post("/api/demo/reset")
     assert r.status_code == 403 and err(r) == "demo_only"
 
@@ -211,3 +212,88 @@ def test_cors_only_for_dev_origin(client):
     assert ok.headers.get("access-control-allow-origin") == "http://localhost:5173"
     other = client.get("/api/day", headers={"Origin": "http://evil.example"})
     assert "access-control-allow-origin" not in other.headers
+
+
+# ---------------------------------------------------------------- hardening
+
+def test_api_token_required_when_configured(day, clock, tmp_path):
+    c = TestClient(create_app(Settings(state_dir=tmp_path, api_token="s3cret"), clock))
+    assert c.get("/api/day").status_code == 401
+    assert c.get("/api/day", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert c.get("/api/day", headers={"Authorization": "Bearer s3cret"}).status_code == 200
+
+
+def test_prod_mode_refuses_to_start_without_token(day, clock, tmp_path):
+    with pytest.raises(RuntimeError):
+        create_app(Settings(state_dir=tmp_path, mode="prod"), clock)
+
+
+@pytest.mark.parametrize("amount,currency,reason", [
+    (0, "EUR", "invalid_amount"), (-5, "EUR", "invalid_amount"),
+    (float("nan"), "EUR", "invalid_amount"), (100, "USD", "unsupported_currency")])
+def test_pay_rejects_bad_amount_or_currency(day, amount, currency, reason):
+    from guard import payment
+    ctx, by_case = day
+    inv = {**by_case["green_jinius_coffee"], "amount": amount, "currency": currency}
+    assert payment.invalid_amount_or_currency(inv) == reason
+
+
+def test_pending_state_is_on_disk_before_the_channel_is_called(day, clock, tmp_path, ids):
+    from guard import state as store
+    from guard.remittance import MockRemittance
+    seen = {}
+
+    class Spy(MockRemittance):
+        def submit(self, bid, xml):
+            seen["ledger"] = json.loads((tmp_path / store.LEDGER).read_text())
+            return super().submit(bid, xml)
+
+    app = create_app(Settings(state_dir=tmp_path), clock,
+                     channel=Spy(tmp_path, clock, None, False))
+    c = TestClient(app)
+    assert c.post("/api/pay", json={"ids": [ids["jinius"]], "request_id": rid()}).status_code == 200
+    assert "pending" in seen["ledger"]["status"].values()
+
+
+# ---------------------------------------------------------------- reconciliation, duplicates, history
+
+def test_reconcile_matches_manual_payment_and_flags_paid_but_missing():
+    from decimal import Decimal
+    from guard.payment import Ledger, status_key
+    from guard.reconcile import reconcile
+    a = {"id": "A", "invoice_no": "LBS/2026/324", "amount": 100, "currency": "EUR", "client_id": "c", "supplier_id": "s"}
+    b = {**a, "id": "B", "invoice_no": "X-1", "amount": 50}
+    led = Ledger()
+    led.status[status_key(b)] = "paid"
+    rows = [{"direction": "DEBIT", "amount": Decimal("100.00"), "currency": "EUR", "date": "2026-11-20",
+             "reference": "Pay lbs 2026 324"},
+            {"direction": "CREDIT", "amount": Decimal("50"), "currency": "EUR", "date": "x", "reference": "X-1"},
+            {"direction": "DEBIT", "amount": Decimal("9"), "currency": "EUR", "date": "y", "reference": "rent"}]
+    out = reconcile([a, b], led, rows)
+    by = {i["id"]: i for i in out["items"]}
+    assert by["A"]["match"] == "matched" and not by["A"]["alert"]
+    assert by["B"]["match"] == "unmatched" and by["B"]["alert"]      # a credit never counts as payment
+    assert out["unexplained_debits"] == 1
+
+
+def test_reconciliation_endpoint(client):
+    r = client.get("/api/reconciliation")
+    assert r.status_code == 200 and r.json()["origin"] and r.json()["items"]
+
+
+def test_cancelling_duplicate_does_not_cancel_original(client, day):
+    _, by_case = day
+    orig, dup = by_case["green_normal"]["id"], by_case["red_duplicate"]["id"]
+    assert client.post(f"/api/invoices/{dup}/cancel").status_code == 200
+    inv = invoices(client)
+    assert inv[dup]["payment_status"] == "cancelled" and inv[orig]["payment_status"] == "unpaid"
+
+
+def test_executed_payment_enters_history_without_flagging_itself(client, ids):
+    before = invoices(client)[ids["jinius"]]["risk_level"]
+    r = client.post("/api/pay", json={"ids": [ids["jinius"]], "request_id": rid()})
+    assert r.status_code == 200
+    client.get("/api/day")
+    after = invoices(client)[ids["jinius"]]
+    assert before == "green" and after["risk_level"] == "green"
+    assert not any(a["code"].startswith("duplicate") for a in after["anomalies"])

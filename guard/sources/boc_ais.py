@@ -20,6 +20,7 @@ import json
 import os
 import secrets
 import sys
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -356,8 +357,46 @@ def _code_from_input(text: str, expected_state: str | None = None) -> str:
     return q["code"][0]
 
 
+def capture_redirect(redirect_uri: str, timeout: float = 600.0) -> str | None:
+    """Listen on the redirect URI's host:port and return the first request's full address, so the one-time
+    code is not lost while the console waits at a prompt. None if the port is busy or nothing arrives."""
+    import http.server
+    u = urlparse(redirect_uri)
+    got: list[str] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            if urlparse(self.path).path != u.path:
+                self.send_response(404)
+                self.end_headers()
+                return
+            got.append(f"{u.scheme}://{u.netloc}{self.path}")
+            body = b"<!doctype html><meta charset=utf-8><body>Consent received. You can close this tab."
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    try:
+        srv = http.server.HTTPServer((u.hostname or "localhost", u.port or 80), Handler)
+    except OSError:
+        return None
+    srv.timeout = 1.0
+    deadline = time.monotonic() + timeout
+    try:
+        while not got and time.monotonic() < deadline:
+            srv.handle_request()
+    finally:
+        srv.server_close()
+    return got[0] if got else None
+
+
 def setup(settings: Settings | None = None, ask=input, out=print, http: httpx.Client | None = None,
-          clock: Clock | None = None) -> None:
+          clock: Clock | None = None, capture=None) -> None:
     settings = settings or load_settings()
     if not (settings.boc_client_id and settings.boc_client_secret):
         raise BocError("BOC_CLIENT_ID / BOC_CLIENT_SECRET are not set in .env")
@@ -369,8 +408,14 @@ def setup(settings: Settings | None = None, ask=input, out=print, http: httpx.Cl
         sid = boc.create_subscription()
         out("3. Open this URL, sign in with the sandbox test user, tick an account and give consent:")
         out(boc.authorize_url(sid))
-        out("Then paste the full address of the page you land on (it contains code=...):")
-        boc.exchange_code(_code_from_input(ask("> ")))
+        landed = None
+        if capture:
+            out("Waiting for the redirect to " + settings.boc_redirect_uri + " (stop the Guard server on that port first) ...")
+            landed = capture(settings.boc_redirect_uri)
+        if landed is None:
+            out("Then paste the full address of the page you land on (it contains code=...):")
+            landed = ask("> ")
+        boc.exchange_code(_code_from_input(landed))
         out("5. activating the subscription ...")
         boc.activate_subscription()
         out("6. checking accounts ...")
@@ -386,7 +431,7 @@ def main(argv: list[str]) -> int:
         print("usage: python -m guard.sources.boc_ais setup", file=sys.stderr)
         return 2
     try:
-        setup()
+        setup(capture=capture_redirect)
     except (BocError, _Unavailable) as exc:
         print(f"BoC setup failed: {exc}", file=sys.stderr)
         return 1

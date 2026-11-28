@@ -20,6 +20,7 @@ class Settings:
     replay_dir: Path = ROOT / "data" / "replay"
     root: Path = ROOT
     cors_origin: str = "http://localhost:5173"
+    api_token: str = field(default="", repr=False)   # GUARD_API_TOKEN: required Bearer token for /api/*; mandatory in prod
     simulate_timeout: bool = False          # GUARD_SIMULATE_TIMEOUT=1: the payment channel never answers
     # Bank of Cyprus sandbox (PSD2 AIS). Secrets are hidden from repr so they never reach logs.
     boc_client_id: str = field(default="", repr=False)
@@ -46,6 +47,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
 
     return Settings(
         port=int(port) if port else 8000, mode=mode,
+        api_token=get("GUARD_API_TOKEN"),
         simulate_timeout=get("GUARD_SIMULATE_TIMEOUT").lower() in ("1", "true", "yes"),
         boc_client_id=get("BOC_CLIENT_ID"), boc_client_secret=get("BOC_CLIENT_SECRET"),
         boc_api_base=get("BOC_API_BASE").rstrip("/"), boc_token_url=get("BOC_TOKEN_URL"),

@@ -20,7 +20,9 @@ def clock():
 
 
 def boot(tmp_path, clock, mode="demo"):
-    return TestClient(create_app(Settings(mode=mode, state_dir=tmp_path), clock))
+    token = "t" if mode == "prod" else ""
+    return TestClient(create_app(Settings(mode=mode, state_dir=tmp_path, api_token=token), clock),
+                      headers={"Authorization": "Bearer t"} if token else None)
 
 
 @pytest.fixture
@@ -132,3 +134,33 @@ def test_files_are_written_atomically_and_journal_is_timestamped(tmp_path, clock
     assert lines[0]["event"] == "cancelled_by_owner" and lines[0]["ts"] == clock.now().isoformat()
     a.post(f"/api/invoices/{ids['troodos']}/cancel")
     assert len((tmp_path / "journal.jsonl").read_text().splitlines()) == 2   # appended, not rewritten
+
+
+def _age_confirmations(tmp_path, days):
+    from datetime import date, timedelta
+    p = tmp_path / "confirmed_at.json"
+    data = json.loads(p.read_text())
+    for stamps in data.values():
+        for k, d in stamps.items():
+            stamps[k] = (date.fromisoformat(d) - timedelta(days=days)).isoformat()
+    p.write_text(json.dumps(data))
+
+
+def test_phone_confirmation_expires_and_needs_reverification(tmp_path, clock, ids):
+    a = boot(tmp_path, clock)
+    a.post(f"/api/invoices/{ids['troodos']}/confirm")
+    assert inv(a, ids["troodos"])["risk_level"] == "green"
+    _age_confirmations(tmp_path, 100)
+    assert inv(boot(tmp_path, clock), ids["troodos"])["risk_level"] == "green"   # still within the TTL
+    _age_confirmations(tmp_path, 100)                                            # 200 days old now
+    assert inv(boot(tmp_path, clock), ids["troodos"])["risk_level"] == "yellow"  # must be confirmed again
+
+
+def test_confirmed_at_holds_no_full_iban_and_bad_file_stops_startup(tmp_path, clock, ids):
+    a = boot(tmp_path, clock)
+    a.post(f"/api/invoices/{ids['troodos']}/confirm")
+    text = (tmp_path / "confirmed_at.json").read_text()
+    assert "CY" not in text
+    (tmp_path / "confirmed_at.json").write_text('{"S-TRO": {"k": "not-a-date"}}')
+    with pytest.raises(StateError):
+        boot(tmp_path, clock)
