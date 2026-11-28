@@ -232,3 +232,25 @@ def test_statement_parsing_tolerates_missing_fields():
     assert rows[1]["date"] == "2026-11-07" and rows[1]["direction"] is None and rows[1]["reference"] == ""
     assert rows[2]["amount"] is None and rows[2]["date"] is None
     assert parse_date("31/12/2026") == "2026-12-31" and parse_date("2026-12-31") is None
+
+
+def test_bank_rate_limit_falls_back_to_replay_and_remembers_the_account(env):
+    bank, clock, settings, log, boc = env
+    run_setup(env)
+    assert boc.statement().origin == "LIVE"
+    assert boc.load_session()["account_id"] == "acc-1"            # kept: no account-list call needed next time
+    calls_before = sum(c.url.path == "/psd2/v1/accounts" for c in bank.calls)
+    boc.statement()
+    assert sum(c.url.path == "/psd2/v1/accounts" for c in bank.calls) == calls_before
+
+    original = bank.__call__
+
+    def limited(req):
+        if "/v1/accounts" in req.url.path:
+            return httpx.Response(400, json={"error": {"additionalDetails": [
+                {"errorCode": "037", "description": "The subscriptionId has reached the max number of requests on API GET"}]}})
+        return original(req)
+
+    boc.http = httpx.Client(transport=httpx.MockTransport(limited))
+    st = boc.statement()
+    assert st.origin == "REPLAY" and len(st.rows) == 3             # served from the recording, no error

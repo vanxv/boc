@@ -39,7 +39,8 @@ def server_with_bank(tmp_path, clock, bank=None, session=True):
 
 
 def test_without_setup_the_statement_is_a_fixture(day, tmp_path, clock):
-    c = TestClient(create_app(Settings(state_dir=tmp_path), clock))
+    # an empty replay_dir: real recordings in data/replay/BoC must not change what this test sees
+    c = TestClient(create_app(Settings(state_dir=tmp_path, replay_dir=tmp_path / "replay"), clock))
     body = c.get("/api/boc/statement").json()
     assert body["origin"] == "FIXTURE" and body["used_in_decision"] is False
     assert 0 < len(body["rows"]) <= 50
