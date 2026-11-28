@@ -67,19 +67,41 @@ def test_outage_falls_back_to_replay(day, tmp_path, clock):
     c, bank, _ = server_with_bank(tmp_path, clock)
     assert c.get("/api/boc/statement").json()["origin"] == "LIVE"
     bank.down = True
+    clock.advance(600)                                   # past the statement cache
     body = c.get("/api/boc/statement").json()
     assert body["origin"] == "REPLAY" and len(body["rows"]) == 3
     assert c.get("/api/log").json()[0]["origin"] == "REPLAY"
 
 
-def test_rejected_credentials_give_502_without_secrets(day, tmp_path, clock):
+def test_bank_refusal_is_served_from_the_recording_without_secrets(day, tmp_path, clock):
     bank = boc_tests.FakeBank()
-    bank.reject_data = True
     c, _, _ = server_with_bank(tmp_path, clock, bank)
+    assert c.get("/api/boc/statement").json()["origin"] == "LIVE"       # recorded
+    bank.reject_data = True
+    clock.advance(600)
     r = c.get("/api/boc/statement")
-    assert r.status_code == 502 and r.json()["detail"]["code"] == "boc_error"
+    assert r.status_code == 200 and r.json()["origin"] == "REPLAY" and len(r.json()["rows"]) == 3
     for leak in ("user-tok", "csecret"):
         assert leak not in r.text
+
+
+def test_refusal_without_a_recording_falls_back_to_the_fixture(day, tmp_path, clock):
+    bank = boc_tests.FakeBank()
+    bank.quota = True
+    c, _, _ = server_with_bank(tmp_path, clock, bank)
+    r = c.get("/api/boc/statement")
+    assert r.status_code == 200 and r.json()["origin"] == "FIXTURE"
+
+
+def test_page_reloads_spend_one_statement_read_per_ten_minutes(day, tmp_path, clock):
+    c, bank, _ = server_with_bank(tmp_path, clock)
+    for _ in range(5):
+        body = c.get("/api/boc/statement").json()
+        c.get("/api/reconciliation")
+        clock.advance(60)
+    assert body["origin"] == "LIVE" and body["cached"] is True and body["fetched_at"]
+    assert sum(1 for r in bank.calls if r.url.path.endswith("/statement")) == 1
+    assert sum(1 for r in bank.calls if r.url.path.endswith("/v1/accounts")) == 1
 
 
 def test_statement_never_changes_the_decision(day, tmp_path, clock):

@@ -280,6 +280,8 @@ def statement_payload(res) -> dict:
     return {
         "origin": res.origin,
         "used_in_decision": res.used_in_decision,
+        "fetched_at": res.fetched_at.isoformat() if res.fetched_at else None,
+        "cached": res.cached,
         "rows": [{"date": r["date"], "amount": None if r["amount"] is None else money(r["amount"]),
                   "currency": r["currency"], "reference": mask_ibans(r["reference"] or ""),
                   "direction": r["direction"], "source": r["source"]} for r in rows],

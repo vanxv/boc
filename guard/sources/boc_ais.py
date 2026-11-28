@@ -6,7 +6,12 @@ Flow (developer.bankofcyprus.com, "How to test our APIs"):
   5. GET + PATCH the subscription -> ACTV   6. accounts, balance, statement
 
 Data chain per call: LIVE -> REPLAY (sanitized recording of a real response) -> FIXTURE.
-Every attempt goes to the call feed with its origin.
+Every attempt goes to the call feed with its origin. A refusal by the bank (4xx, e.g. the daily quota)
+is served from the recording too: the statement is display only, so an old answer beats an error.
+
+Quota: PSD2 lets a TPP read account data without the user present about 4 times a day. The statement
+is therefore cached for BOC_STATEMENT_CACHE_S (10 min) whatever its origin, and the account id is
+resolved once per process: page reloads and the reconciliation view spend no extra bank calls.
 
 IMPORTANT: the statement is for DISPLAY ONLY. A statement row has no recipient IBAN, so it cannot
 be a reference for payment details. The Guard decision is still built on the synthetic payment
@@ -57,12 +62,16 @@ class Statement:
     rows: list[dict]
     origin: str                       # LIVE | REPLAY | FIXTURE
     used_in_decision: bool = False    # display only, see module docstring
+    fetched_at: datetime | None = None
+    cached: bool = False              # served from the in-process cache, no bank call made
+    fallback_reason: str | None = None   # why LIVE was not used (outage, refusal, not set up)
 
 
 @dataclass
 class Result:
     data: object
     origin: str
+    fallback_reason: str | None = None
 
 
 def _object(body) -> dict:
@@ -122,6 +131,8 @@ class BocSandboxAIS:
         self.clock = clock or SystemClock()
         self.apilog, self.recorder = apilog, recorder
         self.session_path = Path(settings.state_dir) / SESSION_FILE
+        self._account_id: str | None = None                       # resolved once per process
+        self._statements: dict[str, Statement] = {}               # account id -> last statement
 
     # ---- session file (0600, never logged)
     def load_session(self) -> dict:
@@ -296,29 +307,46 @@ class BocSandboxAIS:
             if self.recorder:
                 self.recorder.record(SERVICE, key, body)
             return Result(body, "LIVE")
-        except _Unavailable:
-            pass
+        except (_Unavailable, BocError) as exc:   # outage or refusal (quota, consent): the recording answers
+            reason = str(exc)[:200]
         replay = self.recorder.load(SERVICE, key) if self.recorder else None
         origin, data = ("REPLAY", replay) if replay is not None else ("FIXTURE", fixture())
         if self.apilog:
             self.apilog.log_call(SERVICE, "GET", template, 200, 0, origin)
-        return Result(data, origin)
+        return Result(data, origin, reason)
 
     def accounts(self) -> Result:
         return self._chain("accounts", "/v1/accounts", "/v1/accounts", None,
                            lambda: [{"accountId": "FIXTURE-1", "currency": "EUR"}])
 
     def _first_account(self) -> str:
-        data = self.accounts().data
+        if self._account_id:
+            return self._account_id
+        res = self.accounts()
+        data = res.data
         items = data if isinstance(data, list) else (data or {}).get("accounts", [])
-        return items[0]["accountId"] if items else "FIXTURE-1"
+        aid = items[0]["accountId"] if items else "FIXTURE-1"
+        if res.origin in ("LIVE", "REPLAY") and items:
+            self._account_id = aid      # a real account id does not change; a fixture one is retried
+        return aid
 
     def balance(self, account_id: str | None = None) -> Result:
         aid = account_id or self._first_account()
         return self._chain("balance", "/v1/accounts/{accountId}/balance", f"/v1/accounts/{aid}/balance", None,
                            lambda: [])
 
-    def statement(self, account_id: str | None = None) -> Statement:
+    def statement(self, account_id: str | None = None, force: bool = False) -> Statement:
+        """The account statement, at most one bank call per BOC_STATEMENT_CACHE_S per account."""
+        key = account_id or self._account_id or ""
+        hit = self._statements.get(key)
+        ttl = timedelta(seconds=self.cfg.boc_statement_cache_s)
+        if hit and not force and hit.fetched_at and self.clock.now() - hit.fetched_at < ttl:
+            return Statement(hit.rows, hit.origin, hit.used_in_decision, hit.fetched_at, True, hit.fallback_reason)
+        st = self._fetch_statement(account_id)
+        self._statements[account_id or self._account_id or ""] = st   # keyed by the resolved account
+        return st
+
+    def _fetch_statement(self, account_id: str | None) -> Statement:
         aid = account_id or self._first_account()
         end = self.clock.now().date()
         start = end - timedelta(days=self.cfg.boc_statement_days)
@@ -326,9 +354,10 @@ class BocSandboxAIS:
                   "maxCount": self.cfg.boc_statement_max_count}
         res = self._chain("statement", "/v1/accounts/{accountId}/statement", f"/v1/accounts/{aid}/statement",
                           params, self._fixture_statement)
+        now = self.clock.now()
         if res.origin == "FIXTURE":
-            return Statement(res.data, "FIXTURE")
-        return Statement(statement_rows(res.data), res.origin)
+            return Statement(res.data, "FIXTURE", fetched_at=now, fallback_reason=res.fallback_reason)
+        return Statement(statement_rows(res.data), res.origin, fetched_at=now, fallback_reason=res.fallback_reason)
 
     def _fixture_statement(self) -> list[dict]:
         f = Path(self.cfg.root) / "data" / "fixtures" / "payments_history.json"

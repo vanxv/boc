@@ -29,6 +29,7 @@ class FakeBank:
         self.tokens = 0
         self.down = False          # data endpoints answer 503
         self.reject_data = False   # data endpoints answer 401 even with a fresh token
+        self.quota = False         # data endpoints answer 429 (daily limit of reads without the user)
         self.consent = True
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
@@ -56,6 +57,8 @@ class FakeBank:
             return httpx.Response(503, json={"error": "maintenance"})
         if self.reject_data:
             return httpx.Response(401, json={"error": "invalid_token"})
+        if self.quota:
+            return httpx.Response(429, json={"error": "too_many_requests"})
         if path == "/v1/accounts":
             return httpx.Response(200, json=[{"accountId": "acc-1", "access_token": "leak-me", "currency": "EUR"}])
         if path.endswith("/balance"):
@@ -172,8 +175,9 @@ def test_expired_app_token_refreshes_and_401_after_refresh_fails(env):
     after = sum(b"grant_type=client_credentials" in c.content for c in bank.calls if c.url.path.endswith("/token"))
     assert after == before + 1                                  # data calls ride on a fresh app token
     bank.reject_data = True
-    with pytest.raises(BocError, match="unauthorized after token refresh"):
-        boc.accounts()
+    res = boc.accounts()           # refused: the recording answers, the reason is kept
+    assert res.origin == "REPLAY" and "unauthorized after token refresh" in res.fallback_reason
+    assert [(e["status"], e["origin"]) for e in log.recent(3)][:2] == [(200, "REPLAY"), (401, "LIVE")]
 
 
 def test_5xx_falls_back_to_replay_then_fixture(env):
@@ -182,11 +186,11 @@ def test_5xx_falls_back_to_replay_then_fixture(env):
     boc.accounts(); boc.statement()                    # records real-shaped responses
     bank.down = True
     assert boc.accounts().origin == "REPLAY"
-    st = boc.statement()
+    st = boc.statement(force=True)
     assert st.origin == "REPLAY" and len(st.rows) == 3
     assert log.recent(1)[0]["origin"] == "REPLAY"
     (settings.replay_dir / "BoC" / "statement.json").unlink()
-    st = boc.statement()
+    st = boc.statement(force=True)
     assert st.origin == "FIXTURE" and st.rows and st.used_in_decision is False
     assert log.recent(1)[0]["origin"] == "FIXTURE"
 
@@ -232,3 +236,41 @@ def test_statement_parsing_tolerates_missing_fields():
     assert rows[1]["date"] == "2026-11-07" and rows[1]["direction"] is None and rows[1]["reference"] == ""
     assert rows[2]["amount"] is None and rows[2]["date"] is None
     assert parse_date("31/12/2026") == "2026-12-31" and parse_date("2026-12-31") is None
+
+
+# ---------------------------------------------------------------- quota: cache and refusals
+
+def _data_calls(bank, suffix):
+    return sum(1 for c in bank.calls if c.url.path.endswith(suffix))
+
+
+def test_statement_is_cached_for_ten_minutes_and_the_account_id_for_good(env):
+    bank, clock, settings, log, boc = env
+    run_setup(env)
+    first = boc.statement()
+    assert first.origin == "LIVE" and not first.cached
+    accounts, statements = _data_calls(bank, "/v1/accounts"), _data_calls(bank, "/statement")
+    clock.advance(settings.boc_statement_cache_s - 1)
+    again = boc.statement()
+    assert again.cached and again.origin == "LIVE" and again.fetched_at == first.fetched_at
+    assert again.rows == first.rows
+    assert (_data_calls(bank, "/v1/accounts"), _data_calls(bank, "/statement")) == (accounts, statements)
+    clock.advance(1)
+    fresh = boc.statement()
+    assert not fresh.cached and fresh.fetched_at == clock.now()
+    # one more statement read, and no new accounts read: the account id is kept
+    assert (_data_calls(bank, "/v1/accounts"), _data_calls(bank, "/statement")) == (accounts, statements + 1)
+
+
+def test_quota_refusal_serves_the_recording_and_is_not_retried_within_the_ttl(env):
+    bank, clock, settings, log, boc = env
+    run_setup(env)
+    boc.statement()                                     # LIVE, recorded
+    clock.advance(settings.boc_statement_cache_s)
+    bank.quota = True
+    st = boc.statement()
+    assert st.origin == "REPLAY" and len(st.rows) == 3 and "429" in st.fallback_reason
+    assert [(e["status"], e["origin"]) for e in log.recent(2)] == [(200, "REPLAY"), (429, "LIVE")]
+    tries = _data_calls(bank, "/statement")
+    clock.advance(60)
+    assert boc.statement().cached and _data_calls(bank, "/statement") == tries   # the quota is not burned again
