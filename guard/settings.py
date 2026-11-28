@@ -17,6 +17,7 @@ class Settings:
     mode: str = "demo"                      # "demo" | "prod"
     state_dir: Path = ROOT / "data" / "state"
     web_dist: Path = ROOT / "web" / "dist"
+    replay_dir: Path = ROOT / "data" / "replay"
     root: Path = ROOT
     cors_origin: str = "http://localhost:5173"
 

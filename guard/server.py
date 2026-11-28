@@ -20,10 +20,12 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import iban as ib
 from . import payment
+from .apilog import ApiLog
 from .clock import Clock, SystemClock
 from .config import make_config
 from .data import Context, load
 from .money import D, q
+from .recorder import Recorder
 from .risk import Decision, assess
 from .settings import Settings, load_settings
 
@@ -53,6 +55,8 @@ class AppState:
         self.clock = clock
         self.lock = threading.Lock()
         self.cfg = make_config()
+        self.apilog = ApiLog(clock)
+        self.recorder = Recorder(settings.replay_dir)
         self.cache: dict[str, Decision] = {}
         # TODO(task-2): submitted_at moves into Ledger.batches and is persisted with it.
         self.submitted_at: dict[str, datetime] = {}
@@ -237,7 +241,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
 
     @app.get("/api/log")
     def get_log() -> list:
-        return []  # TODO(task-3): call feed
+        return state.apilog.recent(50)
 
     @app.post("/api/demo/reset")
     def demo_reset() -> dict:
@@ -245,6 +249,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             raise api_error(403, "demo_only", "Reset is available only in demo mode")
         with state.lock:
             state.reset()
+            state.apilog.clear()
             save_state(state)
         return {"status": "reset"}
 
