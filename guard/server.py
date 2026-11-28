@@ -1,0 +1,288 @@
+"""HTTP transport only: validation, status codes, serialization.
+
+All business rules live in guard.payment and guard.risk; this module calls them and maps
+their outcomes to HTTP. Run with: .venv/bin/python -m guard.server
+"""
+from __future__ import annotations
+
+import threading
+import uuid
+from datetime import datetime, timedelta
+from decimal import Decimal
+
+import uvicorn
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, field_validator
+
+from . import iban as ib
+from . import payment
+from .clock import Clock, SystemClock
+from .config import make_config
+from .data import Context, load
+from .money import D, q
+from .risk import Decision, assess
+from .settings import Settings, load_settings
+
+ORIGIN = "FIXTURE"               # synthetic invoices from tools/synthetic_data
+EXECUTION_DELAY_S = 2            # MOCK execution: submitted -> executed after this long
+
+CONFIRM_MESSAGES = {
+    "risk_red": "Red cannot be cleared by confirmation: verify and pay manually in 1bank",
+    "risk_green": "Only yellow invoices need confirmation",
+}
+CANCEL_MESSAGES = {
+    "risk_green": "Green invoices do not need to be cancelled",
+}
+
+PLACEHOLDER_HTML = (
+    "<!doctype html><meta charset=utf-8><title>Jinius Guard</title>"
+    "<body style='font-family:sans-serif;padding:2rem'><h1>Jinius Guard</h1>"
+    "<p>Frontend is not built: run <code>npm run build</code> in <code>web/</code>.</p></body>"
+)
+
+
+class AppState:
+    """All mutable server state. Every mutation happens under `lock`."""
+
+    def __init__(self, settings: Settings, clock: Clock) -> None:
+        self.settings = settings
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.cfg = make_config()
+        self.cache: dict[str, Decision] = {}
+        # TODO(task-2): submitted_at moves into Ledger.batches and is persisted with it.
+        self.submitted_at: dict[str, datetime] = {}
+        self.ctx: Context
+        self.invoices: list[dict]
+        self.ctx, self.invoices = load(settings.root)
+        self.ledger = load_state()
+
+    def reset(self) -> None:
+        self.ctx, self.invoices = load(self.settings.root)
+        self.ledger = payment.Ledger()
+        self.submitted_at.clear()
+        self.invalidate()
+
+    def invalidate(self) -> None:
+        self.cache.clear()
+
+    def decision(self, inv: dict) -> Decision:
+        d = self.cache.get(inv["id"])
+        if d is None:
+            d = self.cache[inv["id"]] = assess(inv, self.ctx, self.cfg)
+        return d
+
+    def find(self, invoice_id: str) -> dict:
+        for inv in self.invoices:
+            if inv["id"] == invoice_id:
+                return inv
+        raise api_error(404, "unknown_invoice", f"Invoice {invoice_id} not found")
+
+
+def load_state() -> payment.Ledger:
+    """TODO(task-2): read the ledger from disk. For now the state lives in memory only."""
+    return payment.Ledger()
+
+
+def save_state(state: AppState) -> None:
+    """TODO(task-2): write the ledger to disk atomically. No-op for now."""
+    return None
+
+
+def api_error(status: int, code: str, message: str) -> HTTPException:
+    return HTTPException(status_code=status, detail={"code": code, "message": message})
+
+
+def money(x) -> float:
+    """JSON money: a number rounded to 2 decimals. All arithmetic stays in Decimal."""
+    return float(q(x))
+
+
+# ---------------------------------------------------------------- serialization
+
+def serialize_invoice(state: AppState, inv: dict) -> dict:
+    d = state.decision(inv)
+    return {
+        "id": inv["id"],
+        "supplier": inv["supplier_name"],
+        "invoice_no": inv["invoice_no"],
+        "amount": money(inv["amount"]),
+        "channel": inv.get("channel", "email_pdf"),
+        "origin": ORIGIN,
+        "iban_masked": ib.masked(inv.get("iban") or ""),
+        "risk_level": d.level,
+        "payment_status": state.ledger.of(inv),
+        "score": d.score,
+        "line": d.line,
+        "action": d.action,
+        "anomalies": [{k: v for k, v in a.items() if k in ("code", "text", "detail")} for a in d.anomalies],
+        "uses_mock": d.uses_mock,
+    }
+
+
+def in_jinius(inv: dict) -> bool:
+    return bool(inv.get("in_jinius", inv.get("channel") == "jinius"))
+
+
+def day_payload(state: AppState) -> dict:
+    items = [serialize_invoice(state, inv) for inv in state.invoices]
+    summary = {lvl: sum(1 for i in items if i["risk_level"] == lvl) for lvl in ("green", "yellow", "red")}
+    summary["checks"] = sum(1 for s in state.cfg["signals"].values() if s["enabled"])
+    suppliers: dict[str, bool] = {}
+    for inv in state.invoices:
+        suppliers[inv["supplier_id"]] = suppliers.get(inv["supplier_id"], True) and in_jinius(inv)
+    return {
+        "pay_day": state.ctx.pay_day.isoformat(),
+        "summary": summary,
+        "jinius_counter": {"outside": sum(1 for v in suppliers.values() if not v), "total": len(suppliers)},
+        "invoices": items,
+    }
+
+
+def pay_payload(state: AppState, result: dict) -> dict:
+    """Public shape of a pay() result. The pain.001 XML never leaves the server."""
+    by_id = {x["id"]: x for x in state.invoices}
+    per_supplier: dict[str, Decimal] = {}
+    for i in result["accepted"]:
+        inv = by_id[i]
+        per_supplier[inv["supplier_name"]] = per_supplier.get(inv["supplier_name"], Decimal("0")) + D(inv["amount"])
+    return {
+        "batch_id": result["batch_id"],
+        "status": "submitted" if result["batch_id"] else "rejected",
+        "total": money(sum(per_supplier.values(), Decimal("0"))),
+        "recipients": [{"supplier": s, "amount": money(a)} for s, a in per_supplier.items()],
+        "rejected": result["rejected"],
+    }
+
+
+# ---------------------------------------------------------------- request models
+
+class PayRequest(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=100)
+    request_id: str
+
+    @field_validator("request_id")
+    @classmethod
+    def _uuid(cls, v: str) -> str:
+        return str(uuid.UUID(v))  # ValueError -> 422
+
+
+# ---------------------------------------------------------------- app
+
+def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
+    settings = settings or load_settings()
+    state = AppState(settings, clock or SystemClock())
+    app = FastAPI(title="Jinius Guard")
+    app.state.guard = state
+
+    app.add_middleware(CORSMiddleware, allow_origins=[settings.cors_origin],
+                       allow_methods=["*"], allow_headers=["*"])
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
+        first = exc.errors()[0] if exc.errors() else {}
+        where = ".".join(str(p) for p in first.get("loc", ()) if p != "body")
+        msg = f"{where}: {first.get('msg', 'invalid request')}" if where else "invalid request"
+        return JSONResponse(status_code=422, content={"detail": {"code": "validation_error", "message": msg}})
+
+    @app.get("/api/day")
+    def get_day() -> dict:
+        with state.lock:
+            return day_payload(state)
+
+    @app.post("/api/invoices/{invoice_id}/confirm")
+    def confirm(invoice_id: str) -> dict:
+        return _mutate_invoice(state, invoice_id, payment.confirm, CONFIRM_MESSAGES)
+
+    @app.post("/api/invoices/{invoice_id}/cancel")
+    def cancel(invoice_id: str) -> dict:
+        return _mutate_invoice(state, invoice_id, payment.cancel, CANCEL_MESSAGES)
+
+    @app.post("/api/pay")
+    def pay(req: PayRequest) -> dict:
+        with state.lock:
+            known = req.request_id in state.ledger.requests
+            result = payment.pay(req.ids, state.ctx, state.ledger, request_id=req.request_id)
+            if not known and result["batch_id"]:
+                state.submitted_at[result["batch_id"]] = state.clock.now()
+            state.invalidate()
+            save_state(state)
+            return pay_payload(state, result)
+
+    @app.get("/api/pay/{request_id}")
+    def get_pay(request_id: str) -> dict:
+        with state.lock:
+            result = payment.lookup_request(request_id, state.ledger)
+            if result is None:
+                raise api_error(404, "unknown_request", "No payment request with this id reached the server")
+            return pay_payload(state, result)
+
+    @app.get("/api/batches/{batch_id}")
+    def get_batch(batch_id: str) -> dict:
+        with state.lock:
+            batch = state.ledger.batches.get(batch_id)
+            if batch is None:
+                raise api_error(404, "unknown_batch", f"Batch {batch_id} not found")
+            due = state.submitted_at.get(batch_id)
+            if batch["status"] == "submitted" and due and \
+                    state.clock.now() >= due + timedelta(seconds=EXECUTION_DELAY_S):
+                payment.execute(batch_id, state.ctx, state.ledger)
+                state.invalidate()
+                save_state(state)
+            return {"status": batch["status"]}
+
+    @app.get("/api/log")
+    def get_log() -> list:
+        return []  # TODO(task-3): call feed
+
+    @app.post("/api/demo/reset")
+    def demo_reset() -> dict:
+        if settings.mode != "demo":
+            raise api_error(403, "demo_only", "Reset is available only in demo mode")
+        with state.lock:
+            state.reset()
+            save_state(state)
+        return {"status": "reset"}
+
+    _mount_frontend(app, settings)
+    return app
+
+
+def _mutate_invoice(state: AppState, invoice_id: str, action, messages: dict[str, str]) -> dict:
+    with state.lock:
+        inv = state.find(invoice_id)
+        try:
+            action(state.ctx, inv, state.ledger)
+        except ValueError as exc:
+            code = str(exc)
+            if code.startswith("payment_status_"):
+                message = f"Invoice is already {code.removeprefix('payment_status_')}"
+            else:
+                message = messages.get(code, code)
+            raise api_error(409, code, message) from exc
+        state.invalidate()
+        save_state(state)
+        return serialize_invoice(state, inv)
+
+
+def _mount_frontend(app: FastAPI, settings: Settings) -> None:
+    """Static frontend at "/". Registered last, so /api/* and /boc/* routes win."""
+    if (settings.web_dist / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=settings.web_dist, html=True), name="web")
+    else:
+        @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+        def placeholder() -> str:
+            return PLACEHOLDER_HTML
+
+
+def main() -> None:
+    settings = load_settings()
+    uvicorn.run(create_app(settings), host="127.0.0.1", port=settings.port, workers=1)
+
+
+if __name__ == "__main__":
+    main()
