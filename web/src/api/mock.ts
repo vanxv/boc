@@ -50,6 +50,14 @@ function getSession() {
   return session
 }
 
+function timeoutSimulationEnabled(state: MockSession) {
+  return state.simulateTimeout ?? (new URLSearchParams(location.search).get('simulate') === 'unknown')
+}
+
+export async function getMockTimeoutSimulation() {
+  return timeoutSimulationEnabled(await getSession())
+}
+
 function save(state: MockSession) {
   sessionStorage.setItem(sessionKey, JSON.stringify(state))
 }
@@ -149,7 +157,7 @@ export const mockApi: GuardApi = {
     }
 
     const batchId = accepted.length ? crypto.randomUUID() : null
-    const simulateUnknown = state.simulateTimeout || new URLSearchParams(location.search).get('simulate') === 'unknown'
+    const simulateUnknown = timeoutSimulationEnabled(state)
     const status = !batchId ? 'failed' : simulateUnknown ? 'unknown' : 'submitted'
     const response: PayResponse = {
       batch_id: batchId,

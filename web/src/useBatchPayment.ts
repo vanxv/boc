@@ -15,6 +15,27 @@ function storageKey() {
   return 'pendingPayRequest:mock:' + session
 }
 
+function resetKey(paymentKey: string) {
+  return paymentKey + ':reset-pending'
+}
+
+function hasPendingReset(paymentKey: string) {
+  return localStorage.getItem(resetKey(paymentKey)) !== null
+}
+
+async function tryPaymentLock<T>(action: (key: string) => Promise<T | undefined>) {
+  const key = storageKey()
+  return await navigator.locks.request(key, { ifAvailable: true }, async lock => {
+    if (lock) return action(key)
+  })
+}
+
+export function tryPaymentMutation<T>(action: () => Promise<T>) {
+  return tryPaymentLock(async key => {
+    if (!hasPendingReset(key)) return action()
+  })
+}
+
 interface Payment {
   request_id: string
   ids: string[]
@@ -60,14 +81,19 @@ export function useBatchPayment(refresh: () => Promise<void>, begin: () => boole
   const [sending, setSending] = useState(false)
   const [retry, setRetry] = useState(false)
   const [pollError, setPollError] = useState(false)
+  const [resetPending, setResetPending] = useState(false)
   const posting = useRef(false)
 
   useEffect(() => {
+    let key: string | undefined
     function restore() {
       try {
+        key = storageKey()
+        setResetPending(hasPendingReset(key))
         setPayment(read())
         setReady(true)
         setRetry(false)
+        setPollError(false)
       } catch {
         setReady(false)
         toast.error('Cannot access the saved payment. Payment submission is disabled.')
@@ -75,7 +101,7 @@ export function useBatchPayment(refresh: () => Promise<void>, begin: () => boole
     }
     restore()
     function changed(event: StorageEvent) {
-      if (event.key === storageKey() || event.key === null) restore()
+      if (event.key === null || (key && (event.key === key || event.key === resetKey(key)))) restore()
     }
     window.addEventListener('storage', changed)
     return () => window.removeEventListener('storage', changed)
@@ -89,30 +115,33 @@ export function useBatchPayment(refresh: () => Promise<void>, begin: () => boole
   }
 
   useEffect(() => {
-    if (!payment || !ready || sending || !unresolved(payment)) return
+    if (!payment || !ready || sending || resetPending || !unresolved(payment)) return
+    const key = storageKey()
     const current = payment
     const batch = current.response
     let active = true
     let timer: number
     async function poll() {
       try {
+        if (hasPendingReset(key)) return
         const response = batch?.batch_id
           ? { ...batch, ...await api.batchStatus(batch.batch_id) }
           : await api.payLookup(current.request_id)
-        if (!active) return
+        if (!active || hasPendingReset(key)) return
         if (!batch || response.status !== 'submitted') {
-          await navigator.locks.request(storageKey(), () => {
-            if (!active) return
+          const updated = await navigator.locks.request(key, () => {
+            if (!active || hasPendingReset(key)) return false
             const latest = read()
-            if (latest?.request_id !== current.request_id || !unresolved(latest)) return
+            if (latest?.request_id !== current.request_id || !unresolved(latest)) return false
             save(received(latest, response))
+            return true
           })
-          await refresh()
+          if (updated && !hasPendingReset(key)) await refresh()
           return
         }
         setPollError(false)
       } catch (error) {
-        if (!active) return
+        if (!active || hasPendingReset(key)) return
         const missing = !batch && error instanceof ApiError && error.status === 404
         setRetry(missing)
         setPollError(!missing)
@@ -121,18 +150,44 @@ export function useBatchPayment(refresh: () => Promise<void>, begin: () => boole
     }
     timer = window.setTimeout(poll, batch ? 1000 : 3000)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [payment, ready, sending, refresh])
+  }, [payment, ready, sending, resetPending, refresh])
+
+  function resetDemo() {
+    return tryPaymentLock(async key => {
+      const pending = hasPendingReset(key)
+      // A lost response can leave the server ledger reset and the original payment still uncertain.
+      localStorage.setItem(resetKey(key), 'true')
+      setResetPending(true)
+      setRetry(false)
+      try {
+        await api.resetDemo()
+      } catch (error) {
+        if (!pending && error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+          localStorage.removeItem(resetKey(key))
+          setResetPending(false)
+        }
+        throw error
+      }
+      localStorage.removeItem(key)
+      localStorage.removeItem(resetKey(key))
+      setPayment(null)
+      setPollError(false)
+      setResetPending(false)
+      await refresh().catch(() => {})
+      return true
+    })
+  }
 
   async function submit(ids: string[], resend = false) {
     if (!ready || posting.current || !ids.length || !begin()) return
     posting.current = true
     setSending(true)
     try {
-      await navigator.locks.request(storageKey(), async () => {
+      const attempted = await tryPaymentMutation(async () => {
         const previous = read()
         if (resend) {
-          if (!retry || !previous || previous.request_id !== payment?.request_id || previous.response) return
-        } else if (unresolved(previous) || ids.some(id => previous?.held.includes(id))) return
+          if (!retry || !previous || previous.request_id !== payment?.request_id || previous.response) return false
+        } else if (unresolved(previous) || ids.some(id => previous?.held.includes(id))) return false
         const next: Payment = resend && previous ? previous : {
           request_id: crypto.randomUUID(), ids, held: previous?.held ?? [], unknownIds: previous?.unknownIds,
         }
@@ -141,10 +196,12 @@ export function useBatchPayment(refresh: () => Promise<void>, begin: () => boole
           save(received(next, await api.pay(next.ids, next.request_id)))
         } catch {
           // The durable request is recovered by lookup. Never issue another POST here.
-          return
+          return true
         }
         await refresh()
+        return true
       })
+      if (attempted === undefined) toast.error('A payment or demo update is in progress. Try again.')
     } catch {
       toast.error('Could not securely store or submit this payment. Check the payment status.')
     } finally {
@@ -153,5 +210,8 @@ export function useBatchPayment(refresh: () => Promise<void>, begin: () => boole
       end()
     }
   }
-  return { payment, sending, retry, pollError, submit, locked: !ready || sending || unresolved(payment) }
+  return {
+    payment, sending, retry: retry && !resetPending, pollError, submit, resetDemo, resetPending,
+    locked: !ready || sending || resetPending || unresolved(payment),
+  }
 }

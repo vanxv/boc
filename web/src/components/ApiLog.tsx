@@ -31,7 +31,7 @@ function latestCalls(entries: LogEntry[]) {
     })
 }
 
-export function ApiLog() {
+export function ApiLog({ resetVersion }: { resetVersion: number }) {
   const [rows, setRows] = useState<ReturnType<typeof latestCalls>>()
   const [unavailable, setUnavailable] = useState(false)
   const [highlighted, setHighlighted] = useState<Set<string>>()
@@ -42,6 +42,7 @@ export function ApiLog() {
     let refreshing = false
     let previousKeys: Set<string> | undefined
     let highlightTimer: number | undefined
+    let pollTimer: number | undefined
 
     async function refresh() {
       if (refreshing) return
@@ -68,14 +69,22 @@ export function ApiLog() {
       }
     }
 
-    void refresh()
-    const pollTimer = window.setInterval(refresh, 2_000)
+    async function startPolling() {
+      if (resetVersion > 0 && pendingRequest.current) {
+        // A pre-reset response belongs to the previous effect.
+        await pendingRequest.current.catch(() => {})
+      }
+      if (disposed) return
+      void refresh()
+      pollTimer = window.setInterval(refresh, 2_000)
+    }
+    void startPolling()
     return () => {
       disposed = true
       window.clearInterval(pollTimer)
       window.clearTimeout(highlightTimer)
     }
-  }, [])
+  }, [resetVersion])
 
   const counts = { LIVE: 0, REPLAY: 0, MOCK: 0, FIXTURE: 0 }
   for (const { entry } of rows ?? []) counts[entry.origin]++
