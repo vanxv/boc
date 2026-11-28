@@ -53,3 +53,8 @@ def test_missing_frontend_is_a_clear_error():
         return
     r = run({"SKIP_WEB": "0"})
     assert r.returncode == 1 and "web/package.json not found" in r.stderr and "SKIP_WEB=1" in r.stderr
+
+
+def test_frontend_is_built_against_the_server_not_its_mock():
+    """A bundle built without VITE_USE_MOCK=false shows /mock/*.json and never calls /api."""
+    assert "VITE_USE_MOCK=false npm run build" in SCRIPT.read_text()

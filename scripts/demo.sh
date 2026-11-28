@@ -25,7 +25,9 @@ if [ "${SKIP_WEB:-0}" != "1" ]; then
   (
     cd web
     [ -d node_modules ] || npm ci
-    npm run build
+    # The served page must talk to this server: without the flag the bundle falls back to its
+    # built-in mock data (VITE_USE_MOCK defaults to true for frontend-only development).
+    VITE_USE_MOCK=false npm run build
   )
 fi
 
