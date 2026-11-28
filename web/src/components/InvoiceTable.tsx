@@ -29,20 +29,20 @@ export function InvoiceTable({ invoices, uncertainIds, ...controls }: { invoices
   }, [selected])
 
   return <Card className="min-w-0 overflow-hidden shadow-none">
-    <div className="px-5 pt-5">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
       <h2 className="text-xl font-semibold">Supplier invoices</h2>
-      <div role="group" aria-label="Filter invoices by risk" className="mt-4 flex flex-wrap gap-1 pb-4">
+      <div role="group" aria-label="Filter invoices by risk" className="flex flex-wrap gap-1">
         {(['all', 'red', 'yellow', 'green'] as const).map(level =>
           <button key={level} aria-pressed={filter === level} onClick={() => setFilter(level)}
             className="group inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-primary aria-pressed:text-white">
             {level === 'all' ? 'All invoices' : risk[level].label}
-            <span className="inline-flex min-w-5 justify-center rounded-full bg-muted px-1.5 text-xs leading-5 tabular-nums text-foreground group-aria-pressed:bg-white/20 group-aria-pressed:text-white">
+            <span className="inline-flex min-w-5 justify-center text-sm leading-5 tabular-nums">
               {counts[level]}
             </span>
           </button>)}
       </div>
     </div>
-    <Table className="[&_td]:px-3 [&_td]:py-3 [&_th]:px-3">
+    <Table className="[&_td]:px-3 [&_td]:py-2 [&_th]:h-10 [&_th]:px-3">
       <TableHeader className="border-y bg-background"><TableRow>
         {['Supplier', 'Channel', 'Origin', 'Amount', 'Risk level', 'Payment status'].map(label =>
           <TableHead key={label} className={label === 'Amount' ? 'text-right' : ''}>{label}</TableHead>)}
@@ -53,7 +53,7 @@ export function InvoiceTable({ invoices, uncertainIds, ...controls }: { invoices
         className={`cursor-pointer ${finished(i) ? 'text-muted-foreground bg-background' : ''}`}>
         <TableCell><strong className="block font-semibold">{i.supplier}</strong><span className="text-sm text-muted-foreground">{i.invoice_no}</span></TableCell>
         <TableCell className="whitespace-nowrap">{i.channel === 'jinius' ? 'Jinius' : 'Email PDF'}</TableCell>
-        <TableCell><span className="rounded-md border px-1.5 py-1 font-mono text-xs">{i.origin}</span></TableCell>
+        <TableCell><span className="text-sm font-medium text-muted-foreground">{i.origin}</span></TableCell>
         <TableCell className="text-right font-semibold tabular-nums">{money.format(i.amount)}</TableCell>
         <TableCell><span className={`whitespace-nowrap rounded-md px-2 py-1 font-medium ${risk[i.risk_level].color}`}>{risk[i.risk_level].label}</span></TableCell>
         <TableCell className={i.payment_status === 'unknown' ? 'text-warning' : ''}>{uncertainIds.includes(i.id) ? 'Sending — outcome unknown' : status[i.payment_status]}</TableCell>

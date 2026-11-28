@@ -24,7 +24,7 @@ export interface Invoice {
 
 export interface Day {
   pay_day: string
-  summary: { green: number; yellow: number; red: number; checks: number }
+  summary: { green: number; yellow: number; red: number; checks: number; stopped_amount: number }
   jinius_counter: { outside: number; total: number }
   invoices: Invoice[]
 }

@@ -107,7 +107,7 @@ function Dashboard() {
         </div>
       </div>
     </header>
-    <main className="mx-auto w-full max-w-[1512px] flex-1 px-5 py-8 lg:px-9">
+    <main className="mx-auto w-full max-w-[1512px] flex-1 px-5 py-6 lg:px-9">
       {loadFailed && <div role="alert" className="mb-5 rounded-lg border bg-warning-background p-4 text-warning">
         {USE_MOCK ? 'Could not load demo data' : 'Server offline — data may be out of date'}
         {snapshot && <p>Last updated {snapshot.loadedAt.toLocaleString('en-GB')}</p>}
@@ -115,7 +115,7 @@ function Dashboard() {
       {batch.resetPending && !busy && <p role="alert" className="mb-5 rounded-lg border bg-warning-background p-4 text-warning">
         Demo reset is unconfirmed. Payment actions are paused until a reset succeeds.
       </p>}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-semibold tracking-tight">Payment overview</h1>
         {day && <p className="flex items-center gap-2 text-sm"><CalendarDays size={17} aria-hidden="true" />
           Payment day <time className="font-semibold" dateTime={day.pay_day}>{new Intl.DateTimeFormat('en-GB', {
@@ -125,8 +125,8 @@ function Dashboard() {
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,22%)]">
         <div className="grid min-w-0 gap-5">
           {day && invoices ? <><PaymentSummary summary={day.summary} /><BatchPayment invoices={invoices} batch={batch} disabled={busy || loadFailed} />
-              <JiniusCounter counter={day.jinius_counter} />
-              <InvoiceTable key={resetVersion} invoices={invoices} uncertainIds={batch.payment && !batch.payment.response ? batch.payment.ids : []} disabled={busy || loadFailed || batch.locked} onDecision={applyDecision} /></>
+              <InvoiceTable key={resetVersion} invoices={invoices} uncertainIds={batch.payment && !batch.payment.response ? batch.payment.ids : []} disabled={busy || loadFailed || batch.locked} onDecision={applyDecision} />
+              <JiniusCounter counter={day.jinius_counter} /></>
             : <Card role="status" className="p-6 shadow-none">{loadFailed ? 'Invoice data is unavailable.' : 'Loading invoices…'}</Card>}
         </div>
         <ApiLog resetVersion={resetVersion} />
