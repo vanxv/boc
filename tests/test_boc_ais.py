@@ -98,7 +98,8 @@ def test_full_flow_and_headers(env):
     sub_calls = [c for c in bank.calls if c.url.path.endswith("/subscriptions/sub-1")]
     assert [c.method for c in sub_calls] == ["GET", "PATCH"]
     create = next(c for c in bank.calls if c.url.path.endswith("/subscriptions") and c.method == "POST")
-    assert {c.headers["authorization"] for c in sub_calls} != {create.headers["authorization"]}  # user token, not app token
+    assert sub_calls[0].headers["authorization"] == create.headers["authorization"]      # GET: app token
+    assert sub_calls[1].headers["authorization"] != create.headers["authorization"]      # PATCH: user token
     assert all(b"redirect_uri" not in c.content for c in bank.calls if c.url.path.endswith("/token"))
     assert boc.accounts().origin == "LIVE"
     st = boc.statement()
@@ -140,12 +141,14 @@ def test_app_token_is_refreshed_before_expiry(env):
     assert second != first and bank.tokens == 2
 
 
-def test_expired_user_token_refreshes_and_401_after_refresh_fails(env):
+def test_expired_app_token_refreshes_and_401_after_refresh_fails(env):
     bank, clock, settings, log, boc = env
     run_setup(env)
+    before = sum(b"grant_type=client_credentials" in c.content for c in bank.calls if c.url.path.endswith("/token"))
     clock.advance(3600)
     assert boc.accounts().origin == "LIVE"
-    assert any(b"grant_type=refresh_token" in c.content for c in bank.calls if c.url.path.endswith("/token"))
+    after = sum(b"grant_type=client_credentials" in c.content for c in bank.calls if c.url.path.endswith("/token"))
+    assert after == before + 1                                  # data calls ride on a fresh app token
     bank.reject_data = True
     with pytest.raises(BocError, match="unauthorized after token refresh"):
         boc.accounts()

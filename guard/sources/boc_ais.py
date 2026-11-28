@@ -242,10 +242,11 @@ class BocSandboxAIS:
         sid = session["subscription_id"]
         path = f"/v1/subscriptions/{sid}"
         tpl = "/v1/subscriptions/{subscriptionId}"
-        # Per the bank docs, GET and PATCH subscription use the SECOND (user) token, not the app token.
-        got = self._send("GET", tpl, path, headers=self._headers(self.user_token()))
+        # Token use as in the bank's own Postman samples (Sandbox samples.zip): GET subscription takes the
+        # app token, PATCH (activation) takes the user token from the consent code exchange.
+        got = self._send("GET", tpl, path, headers=self._headers(self.app_token()))
         if got.status_code == 401:
-            got = self._send("GET", tpl, path, headers=self._headers(self.user_token(force=True)))
+            got = self._send("GET", tpl, path, headers=self._headers(self.app_token(force=True)))
         if got.status_code != 200:
             raise self._fail(got, "get subscription")
         cur = got.json()
@@ -264,8 +265,8 @@ class BocSandboxAIS:
         sid = self.load_session().get("subscription_id")
         if not sid:
             raise _Unavailable("not set up")
-        for attempt in (0, 1):
-            token = self.user_token(force=attempt == 1)
+        for attempt in (0, 1):    # Accounts, balance and statement use the APP token plus the subscriptionId header
+            token = self.app_token(force=attempt == 1)
             resp = self._send("GET", template, path, headers=self._headers(token, sid), params=params)
             if resp.status_code != 401:
                 break
