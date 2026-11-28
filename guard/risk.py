@@ -19,6 +19,7 @@ from .network import network
 from .pdf_forensics import pdf_forensics
 from .signals import (SignalResult, atypical_amount, details_changed, duplicate, iban_context,
                       urgency)
+from .texts import text
 
 SIGNALS = {
     "details_changed": details_changed,
@@ -28,12 +29,6 @@ SIGNALS = {
     "atypical_amount": atypical_amount,
     "urgency": urgency,
     "duplicate": duplicate,
-}
-
-FAILED_TEXT = {
-    "details_changed": "history comparison", "iban_context": "country and bank check",
-    "network": "bank network check", "pdf_forensics": "PDF check",
-    "atypical_amount": "amount check", "urgency": "email check", "duplicate": "duplicate check",
 }
 
 LEVEL_RU = {"green": "green", "yellow": "yellow", "red": "red"}
@@ -87,15 +82,11 @@ def _run(name: str, invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
 def _action(level: str, invoice: dict, ctx: Context, new_iban: bool) -> str:
     sup = ctx.suppliers.get(invoice.get("supplier_id"), {})
     phone, src = sup.get("phone"), sup.get("phone_source")
-    call = (f"call the supplier on the number from {src}: {phone} (not the number from the email)" if phone
-            else "call the supplier on the number from the contract or their website, not from the email")
-    vop = (" If the bank shows \"close match\" or \"no match\", it is not a typo: do not proceed without a call."
-           if new_iban else "")
-    if level == "red":
-        return f"Stopped before payment. Do not pay until you verify: {call}.{vop}"
-    if level == "yellow":
-        return f"Confirm the payment details before paying: {call}.{vop}"
-    return "OK to pay."
+    call = text("call_with_phone", source=src, phone=phone) if phone else text("call_without_phone")
+    vop = text("vop_warning") if new_iban else ""
+    if level in ("red", "yellow"):
+        return text(f"action_{level}", call=call, vop=vop)
+    return text("action_green")
 
 
 def assess(invoice: dict, ctx: Context, cfg: dict | None = None) -> Decision:
@@ -135,17 +126,17 @@ def assess(invoice: dict, ctx: Context, cfg: dict | None = None) -> Decision:
     parts = [r.text for r in sorted((r for r in results if r.fired and r.text), key=lambda r: LINE_ORDER.index(r.id))]
     parts = parts[:LINE_MAX]
     if iban_problem == "no_iban":
-        parts.insert(0, "the invoice has no IBAN, so the payment details cannot be checked")
+        parts.insert(0, text("no_iban"))
     elif iban_problem == "invalid_iban":
-        parts.insert(0, "the invoice IBAN is invalid: checksum mismatch")
+        parts.insert(0, text("invalid_iban"))
     if "no_history" in floors:
-        parts.append("this supplier has no payment history yet")
+        parts.append(text("no_history"))
     elif new_iban and not (dc and dc.fired):
-        parts.append("IBAN does not match previous payments to this supplier")
-    parts += [f"{FAILED_TEXT[r.id]} failed to run" for r in failed]
+        parts.append(text("iban_differs_from_history"))
+    parts += [text("signal_failed", check=text(f"check_{r.id}")) for r in failed]
     if "checks_disabled" in floors:
-        parts.append("checks are disabled")
-    line = "; ".join(parts) if parts else f"no signals across {len(enabled)} checks"
+        parts.append(text("checks_disabled"))
+    line = "; ".join(parts) if parts else text("no_signals", n=len(enabled))
     line = line[0].upper() + line[1:]
 
     uses_mock = any(r.fired and r.origin == "MOCK" for r in results)
@@ -155,7 +146,7 @@ def assess(invoice: dict, ctx: Context, cfg: dict | None = None) -> Decision:
 
 def render(d: Decision, invoice: dict) -> str:
     """Текст карточки для консоли и логов."""
-    mock = "  [MOCK: other clients' data is simulated]" if d.uses_mock else ""
+    mock = "  " + text("mock_note") if d.uses_mock else ""
     out = [f"{LEVEL_RU[d.level].upper():8} {d.score:>3}  {invoice['supplier_name']} · {invoice['invoice_no']} · "
            f"€{q(invoice['amount']):,.2f} · IBAN {ib.masked(invoice['iban'])}",
            f"         {d.line}{mock}", f"         {d.action}"]

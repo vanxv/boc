@@ -35,7 +35,7 @@ def test_green_normal_payment(day):
     ctx, inv = day
     d = assess(inv["green_normal"], ctx)
     assert d.level == "green" and d.score == 0 and not fired(d)
-    assert d.line == "No signals across 7 checks"
+    assert d.line == "No signals in 7 checks"
 
 
 def test_yellow_legit_bank_change(day):

@@ -14,14 +14,7 @@ from datetime import date, timedelta
 from . import iban as ib
 from .data import Context
 from .signals import SignalResult, days_inclusive
-
-
-def _clients(n: int) -> str:
-    return f"{n} other client" + ("" if n == 1 else "s")
-
-
-def _days(n: int) -> str:
-    return f"{n} day" + ("" if n == 1 else "s")
+from .texts import MOCK_MARK, plural, text
 
 
 def network(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
@@ -44,6 +37,7 @@ def network(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
         facts["days"] = days_inclusive(dates[0], dates[-1])
         facts["first"], facts["last"] = dates[0].isoformat(), dates[-1].isoformat()
     fired = len(clients) >= c["min_clients"] and len(suppliers) >= c["min_suppliers"]
-    mark = " (MOCK)" if ctx.network_origin == "MOCK" else ""
-    text = f"this IBAN was seen at {_clients(len(clients))} within {_days(facts['days'])}{mark}" if fired else ""
-    return SignalResult("network", fired, c["weight"] if fired else 0, text, facts, origin=ctx.network_origin)
+    mark = MOCK_MARK if ctx.network_origin == "MOCK" else ""
+    msg = text("network", clients=plural(len(clients), "other client"), days=plural(facts["days"], "day"),
+               mark=mark) if fired else ""
+    return SignalResult("network", fired, c["weight"] if fired else 0, msg, facts, origin=ctx.network_origin)

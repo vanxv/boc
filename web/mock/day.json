@@ -68,7 +68,7 @@
       "risk_level": "green",
       "payment_status": "unpaid",
       "score": 0,
-      "line": "No signals across 7 checks",
+      "line": "No signals in 7 checks",
       "action": "OK to pay.",
       "anomalies": [],
       "uses_mock": false
@@ -100,7 +100,7 @@
       "risk_level": "green",
       "payment_status": "unpaid",
       "score": 0,
-      "line": "No signals across 7 checks",
+      "line": "No signals in 7 checks",
       "action": "OK to pay.",
       "anomalies": [],
       "uses_mock": false
@@ -132,7 +132,7 @@
       "risk_level": "green",
       "payment_status": "unpaid",
       "score": 0,
-      "line": "No signals across 7 checks",
+      "line": "No signals in 7 checks",
       "action": "OK to pay.",
       "anomalies": [],
       "uses_mock": false
@@ -148,7 +148,7 @@
       "risk_level": "green",
       "payment_status": "unpaid",
       "score": 0,
-      "line": "No signals across 7 checks",
+      "line": "No signals in 7 checks",
       "action": "OK to pay.",
       "anomalies": [],
       "uses_mock": false
@@ -180,7 +180,7 @@
       "risk_level": "green",
       "payment_status": "unpaid",
       "score": 0,
-      "line": "No signals across 7 checks",
+      "line": "No signals in 7 checks",
       "action": "OK to pay.",
       "anomalies": [],
       "uses_mock": false
@@ -196,7 +196,7 @@
       "risk_level": "green",
       "payment_status": "unpaid",
       "score": 0,
-      "line": "No signals across 7 checks",
+      "line": "No signals in 7 checks",
       "action": "OK to pay.",
       "anomalies": [],
       "uses_mock": false
@@ -212,7 +212,7 @@
       "risk_level": "green",
       "payment_status": "unpaid",
       "score": 0,
-      "line": "No signals across 7 checks",
+      "line": "No signals in 7 checks",
       "action": "OK to pay.",
       "anomalies": [],
       "uses_mock": false
@@ -228,7 +228,7 @@
       "risk_level": "green",
       "payment_status": "unpaid",
       "score": 0,
-      "line": "No signals across 7 checks",
+      "line": "No signals in 7 checks",
       "action": "OK to pay.",
       "anomalies": [],
       "uses_mock": false
