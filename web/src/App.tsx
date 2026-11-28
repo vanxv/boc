@@ -9,6 +9,8 @@ import { ApiLog } from '@/components/ApiLog'
 import { InvoiceTable } from '@/components/InvoiceTable'
 import { JiniusCounter } from '@/components/JiniusCounter'
 import { PaymentSummary } from '@/components/PaymentSummary'
+import { EmailDemo } from '@/components/demo/EmailDemo'
+import { VoPDemo } from '@/components/demo/VoPDemo'
 import { Card } from '@/components/ui/card'
 import { useDay } from '@/hooks/useDay'
 
@@ -16,6 +18,13 @@ import { useBatchPayment } from './useBatchPayment'
 import { BatchPayment } from './components/BatchPayment'
 
 export default function App() {
+  const screen = new URLSearchParams(window.location.search).get('screen')
+  if (screen === 'email') return <EmailDemo />
+  if (screen === 'vop') return <VoPDemo />
+  return <Dashboard />
+}
+
+function Dashboard() {
   const { snapshot, loadFailed, busy, begin, end, refreshDay } = useDay()
   const batch = useBatchPayment(refreshDay, begin, end)
 
