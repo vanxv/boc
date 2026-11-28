@@ -23,14 +23,15 @@ from . import state as store
 from .apilog import ApiLog
 from .clock import Clock, SystemClock
 from .config import make_config
-from .data import Context, load
+from .data import Context
 from .money import D, q
 from .recorder import Recorder
 from .remittance import MockRemittance, RemittanceChannel
 from .risk import Decision, assess
 from .settings import Settings, load_settings
+from .sources import load_day
 
-ORIGIN = "FIXTURE"               # synthetic invoices from tools/synthetic_data
+DEFAULT_ORIGIN = "FIXTURE"       # PDF invoices from tools/synthetic_data; Jinius stub invoices say MOCK
 
 CONFIRM_MESSAGES = {
     "risk_red": "Red cannot be cleared by confirmation: verify and pay manually in 1bank",
@@ -62,7 +63,7 @@ class AppState:
         self.cache: dict[str, Decision] = {}
         self.ctx: Context
         self.invoices: list[dict]
-        self.ctx, self.invoices = load(settings.root)
+        self.ctx, self.invoices = load_day(settings.root, self.apilog, clock)
         self.ledger = store.load_state(self.ctx, settings.state_dir)
 
     def reset(self) -> None:
@@ -71,7 +72,7 @@ class AppState:
         if isinstance(self.channel, MockRemittance):
             self.channel.simulate_timeout = self.settings.simulate_timeout
         store.clear_state(self.settings.state_dir)
-        self.ctx, self.invoices = load(self.settings.root)
+        self.ctx, self.invoices = load_day(self.settings.root, self.apilog, self.clock)
         self.ledger = payment.Ledger()
         self.ledger.journal.append({"event": "demo_reset"})
         self.invalidate()
@@ -116,14 +117,15 @@ def serialize_invoice(state: AppState, inv: dict) -> dict:
         "invoice_no": inv["invoice_no"],
         "amount": money(inv["amount"]),
         "channel": inv.get("channel", "email_pdf"),
-        "origin": ORIGIN,
+        "origin": inv.get("origin", DEFAULT_ORIGIN),
         "iban_masked": ib.masked(inv.get("iban") or ""),
         "risk_level": d.level,
         "payment_status": state.ledger.of(inv),
         "score": d.score,
         "line": d.line,
         "action": d.action,
-        "anomalies": [{k: v for k, v in a.items() if k in ("code", "text", "detail")} for a in d.anomalies],
+        "anomalies": [{k: v for k, v in a.items() if k in ("code", "text", "detail")}
+                      for a in [*inv.get("anomalies", []), *d.anomalies]],
         "uses_mock": d.uses_mock,
     }
 

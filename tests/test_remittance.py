@@ -117,7 +117,7 @@ def test_feed_has_mock_events(client, clock, ids):
     client.get(f"/api/batches/{bid}")
     client.post("/api/demo/simulate_timeout", json={"on": True})
     pay(client, ids["paper"])
-    log = client.get("/api/log").json()
+    log = [e for e in client.get("/api/log").json() if e["path"].startswith("/remittance")]
     assert {e["service"] for e in log} == {"Jinius"} and {e["origin"] for e in log} == {"MOCK"}
     assert [(e["method"], e["path"], e["status"]) for e in reversed(log)] == [
         ("POST", "/remittance/batches", 202), ("GET", "/remittance/batches/{id}", 200),

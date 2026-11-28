@@ -342,8 +342,7 @@ def main() -> None:
                      "pdf": str(pdf.relative_to(ROOT)), "email_id": email, "channel": "email_pdf",
                      "in_jinius": False})
 
-    # Invoices from Jinius: no PDF, delivered through the platform API. They stay here until the
-    # JiniusStubSource (prompt 4) moves them into jinius_invoices.json.
+    # Invoices from Jinius: no PDF, delivered through the platform API (written to jinius_invoices.json).
     def add_jinius(case, sid, no, d, amount) -> None:
         sup = SUP[sid]
         rows.append({"id": f"JIN-{len(rows) + 1}", "case": case, "client_id": CLIENT["id"],
@@ -364,7 +363,15 @@ def main() -> None:
 
     _dump(FIX / "suppliers.json", {"client": CLIENT, "suppliers": SUPPLIERS, "previous_invoices": prev_rows})
     _dump(FIX / "payments_history.json", history())
-    _dump(FIX / "invoices_today.json", {"pay_day": PAY_DAY.isoformat(), "invoices": rows})
+    pdf_rows = [r for r in rows if r["channel"] != "jinius"]
+    jinius_rows = [r for r in rows if r["channel"] == "jinius"]
+    _dump(FIX / "invoices_today.json", {"pay_day": PAY_DAY.isoformat(), "invoices": pdf_rows})
+    # Jinius invoices in the format we ASSUME the platform returns (see guard/sources/jinius.py).
+    _dump(FIX / "jinius_invoices.json", {"total": len(jinius_rows), "items": [
+        {"id": r["id"], "invoiceNumber": r["invoice_no"], "issueDate": r["date"], "buyer": {"id": r["client_id"]},
+         "supplier": {"id": r["supplier_id"], "name": r["supplier_name"], "iban": r["iban"]},
+         "totalAmount": {"value": f"{r['amount']:.2f}", "currency": r["currency"]},
+         "_fixture_case": r["case"]} for r in jinius_rows]})
     _dump(FIX / "emails.json", emails)
     _dump(MOCK / "network_payments.json", network_mock())
     print(f"OK: {len(rows)} счетов на сегодня, {len(prev_rows)} прошлых, PDF в {PDFS.relative_to(ROOT)}")
