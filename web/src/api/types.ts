@@ -5,11 +5,19 @@ export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'unknown' | 'cancell
 export type BatchStatus = 'submitted' | 'executed' | 'failed' | 'unknown'
 export type PayResponseStatus = 'submitted' | 'unknown' | 'rejected'
 
+export interface CreditNote {
+  no: string
+  amount: number
+}
+
 export interface Invoice {
   id: string
   supplier: string
   invoice_no: string
+  /** What Guard pays: invoice total less approved credit notes and earlier payments. */
   amount: number
+  invoice_total: number
+  credit_notes: CreditNote[]
   channel: Channel
   origin: Origin
   iban_masked: string

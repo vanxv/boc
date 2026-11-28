@@ -45,7 +45,7 @@ def test_xml_is_stored_valid_and_totals_match(client, tmp_path, ids):
     xml_file = tmp_path / "batches" / f"{body['batch_id']}.xml"
     root = ET.fromstring(xml_file.read_text(encoding="utf-8"))
     amounts = [Decimal(e.text) for e in root.iter("{%s}InstdAmt" % NS["p"])]
-    assert sorted(amounts) == [Decimal("214.00"), Decimal("548.00")]
+    assert sorted(amounts) == [Decimal("214.00"), Decimal("500.00")]   # NCR-715 less its credit note
     assert Decimal(root.find(".//p:GrpHdr/p:CtrlSum", NS).text) == sum(amounts) == Decimal(str(body["total"]))
     assert int(root.find(".//p:GrpHdr/p:NbOfTxs", NS).text) == 2 == len(amounts)
 
@@ -139,3 +139,23 @@ def test_live_channel_is_not_available():
     for call in (lambda: live.submit("B-1", "<x/>"), lambda: live.status("B-1"), live.reset):
         with pytest.raises(NotImplementedError, match="no Jinius API access yet"):
             call()
+
+
+def test_credit_note_is_stated_in_the_remittance_information(client, tmp_path, ids):
+    """NCR-715: €548 invoice less credit note CN-NCR-041 €48. The transfer is €500 and the file says why."""
+    body = pay(client, ids["coffee"])
+    root = ET.fromstring((tmp_path / "batches" / f"{body['batch_id']}.xml").read_text(encoding="utf-8"))
+    tx = root.find(".//p:CdtTrfTxInf", NS)
+    assert tx.find("p:Amt/p:InstdAmt", NS).text == "500.00"
+    strd = tx.find("p:RmtInf/p:Strd", NS)
+    # ISO 20022 order inside Strd: RfrdDocAmt before CdtrRefInf
+    assert [c.tag.split("}")[1] for c in strd] == ["RfrdDocAmt", "CdtrRefInf"]
+    amt = {c.tag.split("}")[1]: c.text for c in strd.find("p:RfrdDocAmt", NS)}
+    assert amt == {"DuePyblAmt": "548.00", "CdtNoteAmt": "48.00", "RmtdAmt": "500.00"}
+    assert strd.find("p:CdtrRefInf/p:Ref", NS).text == "NCR-715"
+
+
+def test_invoice_without_credit_note_has_no_referred_amounts(client, tmp_path, ids):
+    body = pay(client, ids["cleaning"])
+    root = ET.fromstring((tmp_path / "batches" / f"{body['batch_id']}.xml").read_text(encoding="utf-8"))
+    assert root.find(".//p:RfrdDocAmt", NS) is None

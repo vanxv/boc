@@ -56,7 +56,7 @@ def test_scenario(day, client, clock):
     pay = r.json()
     assert r.status_code == 200 and pay["status"] == "submitted"
     assert pay["rejected"] == [{"id": ids["yellow_bank_change"], "reason": "channel_email_pdf_pay_in_1bank"}]
-    assert [x["amount"] for x in pay["recipients"]] == [548.0]
+    assert [x["amount"] for x in pay["recipients"]] == [500.0]   # NCR-715 €548 less credit note €48
     assert client.get(f"/api/batches/{pay['batch_id']}").json() == {"status": "submitted"}
     clock.advance(2)
     assert client.get(f"/api/batches/{pay['batch_id']}").json() == {"status": "executed"}

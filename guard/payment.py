@@ -233,9 +233,23 @@ def build_pain001(invoices: list[dict], ctx: Context, batch_id: str) -> str:
         amt.text = fmt(inv["amount"])
         ET.SubElement(ET.SubElement(tx, q("Cdtr")), q("Nm")).text = inv["supplier_name"]
         ET.SubElement(ET.SubElement(ET.SubElement(tx, q("CdtrAcct")), q("Id")), q("IBAN")).text = ib.normalize(inv["iban"])
-        ET.SubElement(ET.SubElement(ET.SubElement(tx, q("RmtInf")), q("Strd")), q("CdtrRefInf")).append(
-            _ref(q, inv["invoice_no"]))
+        strd = ET.SubElement(ET.SubElement(tx, q("RmtInf")), q("Strd"))
+        _amounts(q, strd, inv)
+        ET.SubElement(strd, q("CdtrRefInf")).append(_ref(q, inv["invoice_no"]))
     return ET.tostring(root, encoding="unicode")
+
+
+def _amounts(q, strd, inv: dict) -> None:
+    """When less than the invoice total is paid (a credit note), say so in RfrdDocAmt, as ISO 20022
+    intends: DuePyblAmt = invoice total, CdtNoteAmt = credit notes, RmtdAmt = what is transferred."""
+    credits = sum((D(c["amount"]) for c in inv.get("credit_notes", [])), Decimal("0"))
+    if not credits:
+        return
+    ccy = inv["currency"]
+    amt = ET.SubElement(strd, q("RfrdDocAmt"))
+    ET.SubElement(amt, q("DuePyblAmt"), Ccy=ccy).text = fmt(inv.get("invoice_total", inv["amount"]))
+    ET.SubElement(amt, q("CdtNoteAmt"), Ccy=ccy).text = fmt(credits)
+    ET.SubElement(amt, q("RmtdAmt"), Ccy=ccy).text = fmt(inv["amount"])
 
 
 def _ref(q, no: str):

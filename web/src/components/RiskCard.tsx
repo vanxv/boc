@@ -42,6 +42,10 @@ export function RiskCard({ invoice, ...controls }: { invoice: Invoice } & Decisi
     </div>
     <div><h3 className="text-lg font-semibold">{invoice.supplier} · {invoice.invoice_no}</h3>
       <p className="mt-1 text-muted-foreground">{currency.format(invoice.amount)} · {invoice.channel === 'jinius' ? 'Jinius' : 'Email PDF'} · {invoice.origin} · IBAN {invoice.iban_masked}</p>
+      {invoice.credit_notes.length > 0 && <p className="mt-1 text-sm text-muted-foreground">
+        Invoice {currency.format(invoice.invoice_total)}
+        {invoice.credit_notes.map(note => <span key={note.no}> − credit note {note.no} {currency.format(note.amount)}</span>)}
+        {' '}= <strong className="text-foreground">{currency.format(invoice.amount)} to pay</strong></p>}
     </div>
     <p className="max-w-prose text-lg font-medium leading-snug">{invoice.line}</p>
     {invoice.uses_mock && <p><strong className="mr-2 rounded border bg-surface px-2 py-1 text-xs">MOCK</strong>Other clients' data is simulated</p>}

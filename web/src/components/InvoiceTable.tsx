@@ -54,7 +54,8 @@ export function InvoiceTable({ invoices, uncertainIds, ...controls }: { invoices
         <TableCell><strong className="block font-semibold">{i.supplier}</strong><span className="text-sm text-muted-foreground">{i.invoice_no}</span></TableCell>
         <TableCell className="whitespace-nowrap">{i.channel === 'jinius' ? 'Jinius' : 'Email PDF'}</TableCell>
         <TableCell><span className="text-sm font-medium text-muted-foreground">{i.origin}</span></TableCell>
-        <TableCell className="text-right font-semibold tabular-nums">{money.format(i.amount)}</TableCell>
+        <TableCell className="text-right tabular-nums"><span className="font-semibold">{money.format(i.amount)}</span>
+          {i.credit_notes.length > 0 && <span className="block text-xs text-muted-foreground">after credit note</span>}</TableCell>
         <TableCell><span className={`whitespace-nowrap rounded-md px-2 py-1 font-medium ${risk[i.risk_level].color}`}>{risk[i.risk_level].label}</span></TableCell>
         <TableCell className={i.payment_status === 'unknown' ? 'text-warning' : ''}>{uncertainIds.includes(i.id) ? 'Sending — outcome unknown' : status[i.payment_status]}</TableCell>
         <TableCell><button aria-label={`View invoice ${i.invoice_no}`} aria-expanded={selectedId === i.id}

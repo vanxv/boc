@@ -2,7 +2,10 @@
   "client": {
     "id": "C-001",
     "name": "Andreas Food Distribution Ltd",
-    "city": "Nicosia"
+    "city": "Nicosia",
+    "vat": "10000001L",
+    "tax_id": "10000001L",
+    "company_reg": "HE100001"
   },
   "suppliers": [
     {
@@ -18,7 +21,10 @@
         "body_font": "Times-Roman",
         "producer": "Kyriakou Invoicing 3.2",
         "creator": "Kyriakou ERP"
-      }
+      },
+      "vat": "10000101L",
+      "tax_id": "10000101L",
+      "company_reg": "HE100101"
     },
     {
       "id": "S-TRO",
@@ -33,7 +39,10 @@
         "body_font": "Helvetica",
         "producer": "SimplyBooks CY 5.0",
         "creator": "SimplyBooks CY"
-      }
+      },
+      "vat": "10000102L",
+      "tax_id": "10000102L",
+      "company_reg": "HE100102"
     },
     {
       "id": "S-MES",
@@ -49,7 +58,10 @@
         "body_font": "Helvetica",
         "producer": "Mesaoria Office 2.1",
         "creator": "Mesaoria Office"
-      }
+      },
+      "vat": "10000103L",
+      "tax_id": "10000103L",
+      "company_reg": "HE100103"
     },
     {
       "id": "S-LIM",
@@ -64,7 +76,10 @@
         "body_font": "Times-Roman",
         "producer": "LBS Billing 1.4",
         "creator": "LBS Billing"
-      }
+      },
+      "vat": "10000104L",
+      "tax_id": "10000104L",
+      "company_reg": "HE100104"
     },
     {
       "id": "S-NCR",
@@ -79,7 +94,10 @@
         "body_font": "Helvetica",
         "producer": "Jinius",
         "creator": "Jinius"
-      }
+      },
+      "vat": "10000105L",
+      "tax_id": "10000105L",
+      "company_reg": "HE100105"
     },
     {
       "id": "S-LCS",
@@ -94,7 +112,10 @@
         "body_font": "Helvetica",
         "producer": "Jinius",
         "creator": "Jinius"
-      }
+      },
+      "vat": "10000106L",
+      "tax_id": "10000106L",
+      "company_reg": "HE100106"
     },
     {
       "id": "S-PAF",
@@ -107,7 +128,10 @@
         "body_font": "Helvetica",
         "producer": "PackSoft 7",
         "creator": "PackSoft"
-      }
+      },
+      "vat": "10000107L",
+      "tax_id": "10000107L",
+      "company_reg": "HE100107"
     },
     {
       "id": "S-ANS",
@@ -122,7 +146,10 @@
         "body_font": "Helvetica",
         "producer": "SeaBooks 2.0",
         "creator": "SeaBooks"
-      }
+      },
+      "vat": "10000108L",
+      "tax_id": "10000108L",
+      "company_reg": "HE100108"
     },
     {
       "id": "S-KLS",
@@ -137,7 +164,10 @@
         "body_font": "Times-Roman",
         "producer": "Linen Billing 3.1",
         "creator": "Linen Billing"
-      }
+      },
+      "vat": "10000109L",
+      "tax_id": "10000109L",
+      "company_reg": "HE100109"
     },
     {
       "id": "S-LGP",
@@ -152,7 +182,10 @@
         "body_font": "Helvetica",
         "producer": "Jinius",
         "creator": "Jinius"
-      }
+      },
+      "vat": "10000110L",
+      "tax_id": "10000110L",
+      "company_reg": "HE100110"
     },
     {
       "id": "S-PPG",
@@ -167,7 +200,10 @@
         "body_font": "Helvetica",
         "producer": "Jinius",
         "creator": "Jinius"
-      }
+      },
+      "vat": "10000111L",
+      "tax_id": "10000111L",
+      "company_reg": "HE100111"
     }
   ],
   "previous_invoices": [

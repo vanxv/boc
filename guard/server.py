@@ -173,6 +173,8 @@ def serialize_invoice(state: AppState, inv: dict) -> dict:
         "supplier": inv["supplier_name"],
         "invoice_no": inv["invoice_no"],
         "amount": money(inv["amount"]),
+        "invoice_total": money(inv.get("invoice_total", inv["amount"])),
+        "credit_notes": [{"no": c["no"], "amount": money(c["amount"])} for c in inv.get("credit_notes", [])],
         "channel": inv.get("channel", "email_pdf"),
         "origin": inv.get("origin", DEFAULT_ORIGIN),
         "iban_masked": ib.masked(inv.get("iban") or ""),

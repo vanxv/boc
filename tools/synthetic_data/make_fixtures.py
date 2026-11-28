@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import io
 import json
+import uuid
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -36,7 +37,12 @@ FIX = ROOT / "data" / "fixtures"
 MOCK = ROOT / "data" / "mock"
 PDFS = ROOT / "data" / "pdfs"
 
-CLIENT = {"id": "C-001", "name": "Andreas Food Distribution Ltd", "city": "Nicosia"}
+def tax_ids(n: int) -> dict:
+    """Synthetic Cypriot tax fields (Jinius identifies legal entities by them, not by a platform id)."""
+    return {"vat": f"1{n:07d}L", "tax_id": f"1{n:07d}L", "company_reg": f"HE{100000 + n}"}
+
+
+CLIENT = {"id": "C-001", "name": "Andreas Food Distribution Ltd", "city": "Nicosia", **tax_ids(1)}
 PAY_DAY = date(2026, 11, 27)
 
 
@@ -114,6 +120,8 @@ SUPPLIERS = [
      "phone_source": "Jinius", "in_jinius": True, "confirmed_ibans": [IBAN["paper_boc"]],
      "template": {"body_font": "Helvetica", "producer": "Jinius", "creator": "Jinius"}},
 ]
+for _n, _s in enumerate(SUPPLIERS, start=101):
+    _s.update(tax_ids(_n))
 SUP = {s["id"]: s for s in SUPPLIERS}
 
 
@@ -369,15 +377,51 @@ def main() -> None:
     pdf_rows = [r for r in rows if r["channel"] != "jinius"]
     jinius_rows = [r for r in rows if r["channel"] == "jinius"]
     _dump(FIX / "invoices_today.json", {"pay_day": PAY_DAY.isoformat(), "invoices": pdf_rows})
-    # Jinius invoices in the format we ASSUME the platform returns (see guard/sources/jinius.py).
-    _dump(FIX / "jinius_invoices.json", {"total": len(jinius_rows), "items": [
-        {"id": r["id"], "invoiceNumber": r["invoice_no"], "issueDate": r["date"], "buyer": {"id": r["client_id"]},
-         "supplier": {"id": r["supplier_id"], "name": r["supplier_name"], "iban": r["iban"]},
-         "totalAmount": {"value": f"{r['amount']:.2f}", "currency": r["currency"]},
-         "_fixture_case": r["case"]} for r in jinius_rows]})
+    # Jinius documents in the format of the Jinius API Technical Guide (see guard/sources/jinius.py).
+    _dump(FIX / "jinius_invoices.json", jinius_documents(jinius_rows))
     _dump(FIX / "emails.json", emails)
     _dump(MOCK / "network_payments.json", network_mock())
     print(f"OK: {len(rows)} invoices for today, {len(prev_rows)} previous, PDFs in {PDFS.relative_to(ROOT)}")
+
+
+# Credit notes attached to Jinius invoices: (invoice number, credit note number, amount, status, reason).
+CREDIT_NOTES = [
+    ("NCR-715", "CN-NCR-041", 48.0, "Approved", "Returned: 2 damaged 1 kg bags"),
+]
+
+
+def _uuid(seed: str) -> str:
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"jinius-guard/{seed}"))
+
+
+def jinius_documents(rows: list[dict]) -> dict:
+    """Payable invoices and received credit notes, as the Jinius API returns Documents."""
+    def party(prefix: str, p: dict) -> dict:
+        return {f"{prefix}VatNumber": p["vat"], f"{prefix}TaxIdNumber": p["tax_id"],
+                f"{prefix}CompanyRegistrationNumber": p["company_reg"]}
+
+    notes, invoices = [], []
+    for r in rows:
+        sup = SUP[r["supplier_id"]]
+        attached = [c for c in CREDIT_NOTES if c[0] == r["invoice_no"]]
+        for _, cn_no, amount, status, reason in attached:
+            notes.append({"kind": "CreditNote", "id": _uuid(cn_no), "documentNumber": cn_no, "status": status,
+                          "issueDate": f"{r['date']}T09:00:00Z", "currency": "EUR", "description": reason,
+                          **party("issuer", sup), **party("recipient", CLIENT),
+                          "net": amount, "vatAmount": 0, "totalAmount": amount, "discount": 0, "initial": amount,
+                          "documents": [{"kind": "Invoice", "id": r["id"], "documentNumber": r["invoice_no"]}],
+                          "payments": []})
+        due = (date.fromisoformat(r["date"]) + timedelta(days=30)).isoformat()
+        invoices.append({"kind": "Invoice", "id": r["id"], "documentNumber": r["invoice_no"], "status": "Approved",
+                         "issueDate": f"{r['date']}T09:00:00Z", "dueDate": f"{due}T09:00:00Z", "currency": "EUR",
+                         **party("issuer", sup), **party("recipient", CLIENT),
+                         "net": r["amount"], "vatAmount": 0, "totalAmount": r["amount"], "discount": 0,
+                         "initial": r["amount"],
+                         "documents": [{"kind": "CreditNote", "id": _uuid(c[1]), "documentNumber": c[1]}
+                                       for c in attached],
+                         "payments": [], "_fixture_case": r["case"]})
+    page = lambda items: {"items": items, "pageResponse": {"currentPage": 1, "totalPages": 1, "totalItems": len(items)}}
+    return {"invoices": page(invoices), "creditNotes": page(notes)}
 
 
 def _dump(path: Path, obj) -> None:

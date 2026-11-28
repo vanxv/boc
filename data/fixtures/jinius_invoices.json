@@ -1,77 +1,146 @@
 {
-  "total": 4,
-  "items": [
-    {
-      "id": "JIN-6",
-      "invoiceNumber": "NCR-715",
-      "issueDate": "2026-11-24",
-      "buyer": {
-        "id": "C-001"
+  "invoices": {
+    "items": [
+      {
+        "kind": "Invoice",
+        "id": "JIN-6",
+        "documentNumber": "NCR-715",
+        "status": "Approved",
+        "issueDate": "2026-11-24T09:00:00Z",
+        "dueDate": "2026-12-24T09:00:00Z",
+        "currency": "EUR",
+        "issuerVatNumber": "10000105L",
+        "issuerTaxIdNumber": "10000105L",
+        "issuerCompanyRegistrationNumber": "HE100105",
+        "recipientVatNumber": "10000001L",
+        "recipientTaxIdNumber": "10000001L",
+        "recipientCompanyRegistrationNumber": "HE100001",
+        "net": 548.0,
+        "vatAmount": 0,
+        "totalAmount": 548.0,
+        "discount": 0,
+        "initial": 548.0,
+        "documents": [
+          {
+            "kind": "CreditNote",
+            "id": "2423a12a-aef7-5891-bb97-93e4e15f821f",
+            "documentNumber": "CN-NCR-041"
+          }
+        ],
+        "payments": [],
+        "_fixture_case": "green_jinius_coffee"
       },
-      "supplier": {
-        "id": "S-NCR",
-        "name": "Nicosia Coffee Roasters Ltd",
-        "iban": "CY39002001000000357000410007"
+      {
+        "kind": "Invoice",
+        "id": "JIN-7",
+        "documentNumber": "LCS-314",
+        "status": "Approved",
+        "issueDate": "2026-11-25T09:00:00Z",
+        "dueDate": "2026-12-25T09:00:00Z",
+        "currency": "EUR",
+        "issuerVatNumber": "10000106L",
+        "issuerTaxIdNumber": "10000106L",
+        "issuerCompanyRegistrationNumber": "HE100106",
+        "recipientVatNumber": "10000001L",
+        "recipientTaxIdNumber": "10000001L",
+        "recipientCompanyRegistrationNumber": "HE100001",
+        "net": 214.0,
+        "vatAmount": 0,
+        "totalAmount": 214.0,
+        "discount": 0,
+        "initial": 214.0,
+        "documents": [],
+        "payments": [],
+        "_fixture_case": "green_jinius_cleaning"
       },
-      "totalAmount": {
-        "value": "548.00",
-        "currency": "EUR"
+      {
+        "kind": "Invoice",
+        "id": "JIN-11",
+        "documentNumber": "LGP-315",
+        "status": "Approved",
+        "issueDate": "2026-11-25T09:00:00Z",
+        "dueDate": "2026-12-25T09:00:00Z",
+        "currency": "EUR",
+        "issuerVatNumber": "10000110L",
+        "issuerTaxIdNumber": "10000110L",
+        "issuerCompanyRegistrationNumber": "HE100110",
+        "recipientVatNumber": "10000001L",
+        "recipientTaxIdNumber": "10000001L",
+        "recipientCompanyRegistrationNumber": "HE100001",
+        "net": 346.0,
+        "vatAmount": 0,
+        "totalAmount": 346.0,
+        "discount": 0,
+        "initial": 346.0,
+        "documents": [],
+        "payments": [],
+        "_fixture_case": "green_jinius_produce"
       },
-      "_fixture_case": "green_jinius_coffee"
-    },
-    {
-      "id": "JIN-7",
-      "invoiceNumber": "LCS-314",
-      "issueDate": "2026-11-25",
-      "buyer": {
-        "id": "C-001"
-      },
-      "supplier": {
-        "id": "S-LCS",
-        "name": "Larnaca Cleaning Supplies Ltd",
-        "iban": "CY12002001000000357000410008"
-      },
-      "totalAmount": {
-        "value": "214.00",
-        "currency": "EUR"
-      },
-      "_fixture_case": "green_jinius_cleaning"
-    },
-    {
-      "id": "JIN-11",
-      "invoiceNumber": "LGP-315",
-      "issueDate": "2026-11-25",
-      "buyer": {
-        "id": "C-001"
-      },
-      "supplier": {
-        "id": "S-LGP",
-        "name": "Limni Greenhouse Produce Ltd",
-        "iban": "CY28002001000000357000410011"
-      },
-      "totalAmount": {
-        "value": "346.00",
-        "currency": "EUR"
-      },
-      "_fixture_case": "green_jinius_produce"
-    },
-    {
-      "id": "JIN-12",
-      "invoiceNumber": "PPG-415",
-      "issueDate": "2026-11-26",
-      "buyer": {
-        "id": "C-001"
-      },
-      "supplier": {
-        "id": "S-PPG",
-        "name": "Polis Paper Goods Ltd",
-        "iban": "CY98002001000000357000410012"
-      },
-      "totalAmount": {
-        "value": "172.00",
-        "currency": "EUR"
-      },
-      "_fixture_case": "green_jinius_paper"
+      {
+        "kind": "Invoice",
+        "id": "JIN-12",
+        "documentNumber": "PPG-415",
+        "status": "Approved",
+        "issueDate": "2026-11-26T09:00:00Z",
+        "dueDate": "2026-12-26T09:00:00Z",
+        "currency": "EUR",
+        "issuerVatNumber": "10000111L",
+        "issuerTaxIdNumber": "10000111L",
+        "issuerCompanyRegistrationNumber": "HE100111",
+        "recipientVatNumber": "10000001L",
+        "recipientTaxIdNumber": "10000001L",
+        "recipientCompanyRegistrationNumber": "HE100001",
+        "net": 172.0,
+        "vatAmount": 0,
+        "totalAmount": 172.0,
+        "discount": 0,
+        "initial": 172.0,
+        "documents": [],
+        "payments": [],
+        "_fixture_case": "green_jinius_paper"
+      }
+    ],
+    "pageResponse": {
+      "currentPage": 1,
+      "totalPages": 1,
+      "totalItems": 4
     }
-  ]
+  },
+  "creditNotes": {
+    "items": [
+      {
+        "kind": "CreditNote",
+        "id": "2423a12a-aef7-5891-bb97-93e4e15f821f",
+        "documentNumber": "CN-NCR-041",
+        "status": "Approved",
+        "issueDate": "2026-11-24T09:00:00Z",
+        "currency": "EUR",
+        "description": "Returned: 2 damaged 1 kg bags",
+        "issuerVatNumber": "10000105L",
+        "issuerTaxIdNumber": "10000105L",
+        "issuerCompanyRegistrationNumber": "HE100105",
+        "recipientVatNumber": "10000001L",
+        "recipientTaxIdNumber": "10000001L",
+        "recipientCompanyRegistrationNumber": "HE100001",
+        "net": 48.0,
+        "vatAmount": 0,
+        "totalAmount": 48.0,
+        "discount": 0,
+        "initial": 48.0,
+        "documents": [
+          {
+            "kind": "Invoice",
+            "id": "JIN-6",
+            "documentNumber": "NCR-715"
+          }
+        ],
+        "payments": []
+      }
+    ],
+    "pageResponse": {
+      "currentPage": 1,
+      "totalPages": 1,
+      "totalItems": 1
+    }
+  }
 }

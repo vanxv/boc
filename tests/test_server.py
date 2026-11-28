@@ -9,6 +9,7 @@ from guard import iban as ib
 from guard.clock import FakeClock
 from guard.server import create_app
 from guard.settings import ROOT, Settings
+from guard.sources import load_day
 
 
 def rid() -> str:
@@ -47,13 +48,13 @@ def test_day_matches_fixture_and_summary(client):
     fixture = json.loads((ROOT / "data/fixtures/invoices_today.json").read_text())
     jinius = json.loads((ROOT / "data/fixtures/jinius_invoices.json").read_text())
     body = client.get("/api/day").json()
-    assert len(body["invoices"]) == len(fixture["invoices"]) + len(jinius["items"])
+    assert len(body["invoices"]) == len(fixture["invoices"]) + len(jinius["invoices"]["items"])
     assert body["pay_day"] == fixture["pay_day"]
     for lvl in ("green", "yellow", "red"):
         assert body["summary"][lvl] == sum(1 for i in body["invoices"] if i["risk_level"] == lvl)
     assert body["summary"]["checks"] == 7
     suppliers = {i["supplier_id"]: False for i in fixture["invoices"]}
-    suppliers.update({i["supplier"]["id"]: True for i in jinius["items"]})
+    suppliers.update({i["supplier_id"]: True for i in load_day(ROOT)[1] if i["channel"] == "jinius"})
     assert body["jinius_counter"] == {"outside": sum(not v for v in suppliers.values()), "total": len(suppliers)}
     inv = body["invoices"][0]
     assert {"id", "supplier", "invoice_no", "amount", "channel", "origin", "iban_masked", "risk_level",
@@ -118,8 +119,8 @@ def test_pay_accepts_green_jinius_rejects_red(client, ids):
     body = r.json()
     assert r.status_code == 200 and body["status"] == "submitted" and body["batch_id"]
     assert body["rejected"] == [{"id": ids["red"], "reason": "risk_red"}]
-    assert body["recipients"] == [{"supplier": invoices(client)[ids["jinius"]]["supplier"], "amount": 548.0}]
-    assert body["total"] == 548.0
+    assert body["recipients"] == [{"supplier": invoices(client)[ids["jinius"]]["supplier"], "amount": 500.0}]   # less the credit note
+    assert body["total"] == 500.0
     assert "xml" not in body
 
 
