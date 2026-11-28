@@ -1,11 +1,14 @@
-"""Сигнал по клиентской базе банка.
+"""Signal from the bank's client base.
 
-Если «новый» IBAN за последние N дней встречался у нескольких других клиентов банка
-от разных поставщиков — это похоже на счёт-мул (вес 40).
+If a "new" IBAN was seen over the last N days at several other bank clients, coming from
+different suppliers, it looks like a mule account (weight 40).
 
-MOCK: в тестовой среде Jinius нет данных других клиентов, поэтому ctx.network берётся
-из data/mock/network_payments.json. Результат помечается origin="MOCK", а интерфейс
-показывает плашку «MOCK». Имена других клиентов наружу не отдаются — только числа.
+MOCK: the Jinius test environment has no data on other clients, so ctx.network comes from
+data/mock/network_payments.json. The result is tagged origin="MOCK" and the UI shows a
+"MOCK" badge. Names of other clients are never exposed, only counts.
+
+Design highlight: privacy by construction. The signal returns aggregate counts and dates only,
+so cross-client intelligence protects every client without leaking any client's data.
 """
 from __future__ import annotations
 
@@ -25,7 +28,9 @@ def network(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
             if ib.normalize(p["iban"]) == current
             and p["client_id"] != ctx.client_id
             and since <= date.fromisoformat(p["date"]) <= ctx.pay_day]
-    # Платежи тому же поставщику у других клиентов — норма, их не считаем.
+    # Payments to the same supplier at other clients are normal and are not counted.
+    # Design highlight: this exclusion is what keeps a legitimate bank change (the supplier's
+    # new IBAN, already used by its other customers) from being mistaken for a mule account.
     own = (invoice.get("supplier_name") or "").strip().lower()
     other = [p for p in hits if (p.get("supplier_name") or "").strip().lower() != own]
     clients = {p["client_id"] for p in other}

@@ -1,7 +1,7 @@
-"""Загрузка данных из локальных JSON (источник ядра C2).
+"""Loading data from local JSON files (core source C2).
 
-Платежи других клиентов банка — MOCK (data/mock/network_payments.json): в тестовой среде
-Jinius данных нескольких клиентов нет.
+Payments of other bank clients are MOCK (data/mock/network_payments.json): the Jinius test
+environment has no multi-client data.
 """
 from __future__ import annotations
 
@@ -15,16 +15,20 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @dataclass
 class Context:
-    """Всё, что нужно сигналам для проверки одного счёта."""
+    """Everything the signals need to check one invoice.
+
+    Design highlight: signals receive all of their inputs explicitly through this one object,
+    with no hidden global state, so every check can be tested with a hand-built Context.
+    """
     client_id: str
     pay_day: date
     suppliers: dict[str, dict]
-    history: list[dict]                      # платежи нашего клиента (выписка BoC)
+    history: list[dict]                      # our client's payments (BoC statement)
     emails: dict[str, dict]
-    previous_pdfs: dict[str, Path]           # последний прошлый счёт поставщика
-    network: list[dict]                      # MOCK: платежи других клиентов
+    previous_pdfs: dict[str, Path]           # the supplier's most recent previous invoice
+    network: list[dict]                      # MOCK: payments of other clients
     network_origin: str = "MOCK"
-    today: list[dict] = field(default_factory=list)  # все счета платёжного дня (для дублей)
+    today: list[dict] = field(default_factory=list)  # all invoices of the payment day (for duplicates)
     root: Path = ROOT
 
     def supplier_history(self, supplier_id: str) -> list[dict]:

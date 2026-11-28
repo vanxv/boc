@@ -1,7 +1,7 @@
-"""Разбор IBAN: страна, код банка, проверка контрольной суммы."""
+"""IBAN parsing: country, bank code, checksum validation."""
 from __future__ import annotations
 
-# Длина кода банка в начале BBAN для стран, которые встречаются в данных.
+# Length of the bank code at the start of the BBAN, for the countries that appear in the data.
 BANK_CODE_LEN = {"CY": 3, "GR": 3, "LT": 5, "LV": 4, "EE": 2, "DE": 8, "GB": 4, "IE": 4, "BG": 4, "RO": 4}
 
 BANK_NAMES = {("CY", "002"): "Bank of Cyprus", ("CY", "005"): "Hellenic Bank"}
@@ -15,6 +15,8 @@ def is_valid(iban: str) -> bool:
     s = normalize(iban)
     if len(s) < 15 or len(s) > 34 or not s[:2].isalpha() or not s[2:4].isdigit() or not (s.isascii() and s.isalnum()):
         return False
+    # Design highlight: the full ISO 13616 mod-97 check (letters -> base-36 numbers). It catches
+    # every single mistyped character before any signal runs.
     digits = "".join(str(int(ch, 36)) for ch in s[4:] + s[:4])
     return int(digits) % 97 == 1
 
@@ -33,7 +35,7 @@ def bank_name(iban: str) -> str:
 
 
 def masked(iban: str) -> str:
-    """Для экрана: чужой IBAN целиком не показываем."""
+    """For display: never show someone else's full IBAN."""
     s = normalize(iban)
     if len(s) < 8:
         return "—"

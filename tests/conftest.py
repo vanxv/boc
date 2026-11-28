@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "tools" / "synthetic_data"))
 
 @pytest.fixture(scope="session")
 def day():
-    """Контекст и счета платёжного дня. Данные генерируются заново — генератор детерминированный."""
+    """Context and invoices of the payment day. The data is regenerated each time; the generator is deterministic."""
     import make_fixtures
     make_fixtures.main()
     from guard.sources import load_day

@@ -1,18 +1,21 @@
-"""Проверка самого PDF-файла: правили ли реквизиты в готовом счёте.
+"""Check of the PDF file itself: were the payment details edited in a finished invoice.
 
-Только метаданные и текстовый слой (pypdf, pdfplumber), без OCR. Скан без текстового слоя
-не проверяется: сигнал падает, и счёт получает минимум «жёлтый» (fail-closed).
+Metadata and the text layer only (pypdf, pdfplumber), no OCR. A scan without a text layer
+is not checked: the signal fails and the invoice gets at least "yellow" (fail-closed).
 
-Аномалии:
-  iban_font        строка с IBAN набрана другим шрифтом или кеглем
-  covered_text     под IBAN в текстовом слое лежит другой текст
-  white_patch      под IBAN лежит белый прямоугольник
-  template_block   шаблон как в прошлом счёте поставщика, а блок реквизитов другой
-  incremental      файл дописан поверх: несколько %%EOF
-  producer_changed файл сделан другой программой, чем прошлые счета
-  mod_after_create файл изменён заметно позже создания
+Anomalies:
+  iban_font        the IBAN line is set in a different font or size
+  covered_text     other text lies under the IBAN in the text layer
+  white_patch      a white rectangle lies under the IBAN
+  template_block   same template as the supplier's previous invoice, but a different payment-details block
+  incremental      the file was appended to: several %%EOF markers
+  producer_changed the file was made by a different program than previous invoices
+  mod_after_create the file was modified noticeably later than it was created
 
-Совпадение шаблона само по себе не аномалия: при легитимной смене банка шаблон тоже прежний.
+A template match alone is not an anomaly: after a legitimate bank change the template stays the same too.
+
+Design highlight: seven independent, explainable forensic checks with no ML and no OCR. They are
+fast and deterministic, and each anomaly comes with a plain-language reason the owner can act on.
 """
 from __future__ import annotations
 
@@ -86,7 +89,7 @@ def _iban_line(lines: list[Line], iban: str | None) -> Line | None:
 
 
 def _template_words(page) -> set[tuple]:
-    """Подписи шаблона: слова без цифр и их места."""
+    """Template labels: words without digits, and their positions."""
     return {(w["text"], round(w["x0"]), round(w["top"]))
             for w in page.extract_words() if not any(ch.isdigit() for ch in w["text"])}
 
@@ -101,7 +104,7 @@ def _span(minutes: float) -> str:
 
 
 def analyze(pdf: Path, expected_iban: str, previous: Path | None = None, mod_after_create_min: int = 10) -> dict:
-    """Возвращает {"anomalies": [{"code", "text"}], "facts": {...}}. Бросает исключение, если проверить нельзя."""
+    """Returns {"anomalies": [{"code", "text"}], "facts": {...}}. Raises if the file cannot be checked."""
     raw = Path(pdf).read_bytes()
     meta = PdfReader(pdf).metadata or {}
     anomalies: list[dict] = []
@@ -125,7 +128,7 @@ def analyze(pdf: Path, expected_iban: str, previous: Path | None = None, mod_aft
             prev = {"line": _iban_line(_lines(ppage), None), "tmpl": _template_words(ppage)}
         prev["meta"] = PdfReader(previous).metadata or {}
 
-    # 1. Шрифт строки с IBAN
+    # 1. Font of the IBAN line
     ref_font = prev["line"].font if prev and prev["line"] else body
     ref_size = prev["line"].size if prev and prev["line"] else target.size
     if target.font != ref_font or abs(target.size - ref_size) > 0.2:
@@ -133,7 +136,7 @@ def analyze(pdf: Path, expected_iban: str, previous: Path | None = None, mod_aft
                           "detail": text("iban_font_detail", font=target.font, size=f"{target.size:g}",
                                          ref_font=ref_font, ref_size=f"{ref_size:g}")})
 
-    # 2. Текст под IBAN и 3. белый прямоугольник
+    # 2. Text under the IBAN and 3. white rectangle
     under = [ln for ln in lines if ln is not target and _overlap(ln, target.x0, target.x1, target.top, target.bottom)]
     if under:
         anomalies.append({"code": "covered_text", "text": text("covered_text")})
@@ -142,7 +145,7 @@ def analyze(pdf: Path, expected_iban: str, previous: Path | None = None, mod_aft
     if patches:
         anomalies.append({"code": "white_patch", "text": text("white_patch")})
 
-    # 4. Шаблон прошлого счёта
+    # 4. Template of the previous invoice
     if prev:
         common = len(tmpl & prev["tmpl"]) / max(len(prev["tmpl"]), 1)
         facts["template_similarity"] = round(common, 2)
@@ -153,12 +156,12 @@ def analyze(pdf: Path, expected_iban: str, previous: Path | None = None, mod_aft
             anomalies.append({"code": "template_block",
                               "text": text("template_block")})
 
-    # 5. Инкрементальное сохранение
+    # 5. Incremental save
     if facts["eof_count"] > 1:
         anomalies.append({"code": "incremental",
                           "text": text("incremental", versions=facts["eof_count"])})
 
-    # 6. Программа
+    # 6. Producer program
     producer, creator = meta.get("/Producer"), meta.get("/Creator")
     facts["producer"] = producer
     if prev:
@@ -167,7 +170,7 @@ def analyze(pdf: Path, expected_iban: str, previous: Path | None = None, mod_aft
             anomalies.append({"code": "producer_changed",
                               "text": text("producer_changed", producer=producer, previous=p_prod)})
 
-    # 7. Даты
+    # 7. Dates
     created = getattr(meta, "creation_date", None)
     modified = getattr(meta, "modification_date", None)
     if created and modified:

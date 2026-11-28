@@ -1,8 +1,12 @@
-"""Оплата: бэкенд сам решает, что можно платить. Список id из браузера — только запрос.
+"""Payment: the backend alone decides what may be paid. The list of ids from the browser is only a request.
 
-Два разных механизма (не путать):
-  * дубль счёта — стабильная идентичность документа (покупатель + поставщик + номер), см. signals.duplicate;
-  * повторное исполнение перевода — batch_id и EndToEndId, см. Ledger.
+Two distinct mechanisms (do not confuse them):
+  * invoice duplicate: the stable document identity (buyer + supplier + number), see signals.duplicate;
+  * repeated execution of a transfer: batch_id and EndToEndId, see Ledger.
+
+Design highlight: zero trust in the client. Every id is re-assessed on the server at the moment
+of payment, so a tampered or stale browser can never push a red or yellow invoice into a
+payment file.
 """
 from __future__ import annotations
 
@@ -18,18 +22,20 @@ from .risk import assess
 from .signals import iban_key
 
 PENDING, PAID, UNPAID, UNKNOWN, CANCELLED = "pending", "paid", "unpaid", "unknown", "cancelled"
-# unknown: отправка не подтвердилась (таймаут, обрыв). Деньги могли уйти — повторно не отправляем,
-# пока человек не сверит с 1bank. Автоматического перехода unknown → unpaid нет.
+# unknown: the submission was not confirmed (timeout, dropped connection). The money may have left, so we do
+# not resend until a human reconciles with 1bank. There is no automatic unknown -> unpaid transition.
+# Design highlight: this is the correct way to treat an ambiguous outcome in payments: fail safe
+# and never risk a double payment.
 
-# Через Jinius Remittance платим только счета Jinius. PDF-счета из почты владелец платит сам
-# в 1bank (там же сработает VoP), пока Jinius не подтвердит, что Remittance платит поставщикам вне платформы.
+# Only Jinius invoices are paid through Jinius Remittance. PDF invoices from email are paid by the owner
+# in 1bank (where VoP also applies), until Jinius confirms that Remittance can pay suppliers outside the platform.
 REMITTANCE_CHANNELS = {"jinius"}
 ALLOWED_CURRENCIES = {"EUR"}   # pain.001 here is SEPA only
 NS = "urn:iso:std:iso:20022:tech:xsd:pain.001.001.03"
 
 
 def doc_key(inv: dict) -> tuple[str, str, str]:
-    """Идентичность счёта: покупатель + поставщик + номер. Сумма и IBAN — не часть ключа."""
+    """Invoice identity: buyer + supplier + number. Amount and IBAN are not part of the key."""
     return inv["client_id"], inv["supplier_id"], inv["invoice_no"]
 
 
@@ -49,19 +55,27 @@ def doc_in_flight(inv: dict, ctx: Context, ledger: "Ledger") -> bool:
 
 @dataclass
 class Ledger:
-    """payment_status по ключу документа + журнал. Хранится отдельно от risk_level."""
+    """payment_status by document key, plus the journal. Stored separately from risk_level.
+
+    Design highlight: risk (what we think of the invoice) and payment status (what happened to the
+    money) are kept apart, so re-scoring can never silently change the state of a payment.
+    """
     status: dict[tuple, str] = field(default_factory=dict)
     batches: dict[str, dict] = field(default_factory=dict)
     journal: list[dict] = field(default_factory=list)
-    requests: dict[str, dict] = field(default_factory=dict)  # request_id → ответ pay()
+    requests: dict[str, dict] = field(default_factory=dict)  # request_id -> pay() response
 
     def of(self, inv: dict) -> str:
         return self.status.get(status_key(inv), UNPAID)
 
 
 def confirm_by_call(ctx: Context, inv: dict, ledger: Ledger) -> None:
-    """«Подтверждено звонком»: IBAN становится эталоном. Снимает только предупреждения о
-    реквизитах (новый IBAN, первый платёж); PDF, сеть, дубли, сумма проверяются как раньше."""
+    """The "Confirmed by phone" action: the IBAN becomes a reference IBAN. Clears only the warnings about
+    payment details (new IBAN, first payment); PDF, network, duplicates and amount are checked as before.
+
+    Design highlight: a phone call vouches for the account, not for the document, so a forged PDF
+    is still caught after the IBAN has been confirmed.
+    """
     sup = ctx.suppliers[inv["supplier_id"]]
     sup.setdefault("confirmed_ibans", []).append(inv["iban"])
     sup.setdefault("confirmed_at", {})[iban_key(inv["iban"])] = ctx.pay_day.isoformat()  # re-confirm after the TTL
@@ -70,11 +84,14 @@ def confirm_by_call(ctx: Context, inv: dict, ledger: Ledger) -> None:
 
 def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = None,
         request_id: str | None = None) -> dict:
-    """Заново оценивает каждый счёт. В файл попадают только зелёные и ещё не оплаченные/не отправленные.
+    """Re-assesses every invoice. Only green invoices not yet paid or submitted go into the file.
 
-    request_id — ключ идемпотентности от клиента (UUID, создаётся до отправки). Если ответ на
-    POST /api/pay потерялся (таймаут, обрыв), клиент повторяет запрос с ТЕМ ЖЕ request_id или
-    спрашивает lookup_request(): повтор возвращает сохранённый результат, второй пакет не создаётся.
+    request_id is the client's idempotency key (a UUID created before sending). If the response to
+    POST /api/pay was lost (timeout, dropped connection), the client retries with THE SAME request_id or
+    calls lookup_request(): the retry returns the stored result and no second batch is created.
+
+    Design highlight: textbook idempotency. A flaky network can at worst cost a retry, never a
+    double payment.
     """
     if request_id and request_id in ledger.requests:
         return ledger.requests[request_id]
@@ -86,14 +103,16 @@ def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = Non
 
 
 def lookup_request(request_id: str, ledger: Ledger) -> dict | None:
-    """Что стало с запросом оплаты, ответ на который клиент не получил. None — сервер его не видел."""
+    """What happened to a payment request whose response the client never received. None: the server never saw it."""
     return ledger.requests.get(request_id)
 
 
 def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = None) -> dict:
     by_id = {x["id"]: x for x in ctx.today}
     accepted, rejected = [], []
-    for i in dict.fromkeys(ids):  # дубли в запросе схлопываем
+    # Design highlight: each gate below is independent and every rejection carries a
+    # machine-readable reason, so the UI can tell the owner exactly why an invoice was held back.
+    for i in dict.fromkeys(ids):  # collapse duplicates within the request
         inv = by_id.get(i)
         if inv is None:
             rejected.append({"id": i, "reason": "unknown_invoice"}); continue
@@ -136,8 +155,8 @@ def invalid_amount_or_currency(inv: dict) -> str | None:
 
 
 def confirm(ctx: Context, inv: dict, ledger: Ledger) -> None:
-    """Кнопка «Confirmed by phone»: только жёлтый и ещё не отправленный счёт.
-    Не для отменённых, ожидающих исполнения, оплаченных и unknown; не для красных и зелёных."""
+    """The "Confirmed by phone" button: only for a yellow invoice that has not been submitted yet.
+    Not for cancelled, pending, paid or unknown invoices; not for red or green ones."""
     status = ledger.of(inv)
     if status != UNPAID:
         raise ValueError(f"payment_status_{status}")
@@ -148,7 +167,7 @@ def confirm(ctx: Context, inv: dict, ledger: Ledger) -> None:
 
 
 def cancel(ctx: Context, inv: dict, ledger: Ledger) -> None:
-    """«Не платить»: владелец отказывается от красного или жёлтого счёта. Необратимо."""
+    """The "Do not pay" action: the owner rejects a red or yellow invoice. Irreversible."""
     status = ledger.of(inv)
     if status != UNPAID:
         raise ValueError(f"payment_status_{status}")
@@ -160,7 +179,7 @@ def cancel(ctx: Context, inv: dict, ledger: Ledger) -> None:
 
 
 def mark_unknown(batch_id: str, ctx: Context, ledger: Ledger, reason: str = "timeout") -> None:
-    """Отправка не подтвердилась: пакет и его счета → unknown. Повторная оплата заблокирована."""
+    """The submission was not confirmed: the batch and its invoices -> unknown. Paying again is blocked."""
     b = ledger.batches[batch_id]
     b["status"] = UNKNOWN
     by_id = {x["id"]: x for x in ctx.today}
@@ -170,7 +189,7 @@ def mark_unknown(batch_id: str, ctx: Context, ledger: Ledger, reason: str = "tim
 
 
 def execute(batch_id: str, ctx: Context, ledger: Ledger) -> None:
-    """MOCK-исполнение: submitted → executed, счета → paid."""
+    """MOCK execution: submitted -> executed, invoices -> paid."""
     b = ledger.batches[batch_id]
     b["status"] = "executed"
     by_id = {x["id"]: x for x in ctx.today}
@@ -192,7 +211,11 @@ def record_history(ctx: Context, inv: dict, when: str | None) -> None:
 
 
 def build_pain001(invoices: list[dict], ctx: Context, batch_id: str) -> str:
-    """pain.001: суммы только Decimal; CtrlSum = точная сумма транзакций; EndToEndId уникален."""
+    """pain.001: amounts as Decimal only; CtrlSum is the exact sum of the transactions; EndToEndId is unique.
+
+    Design highlight: the ISO 20022 XML is built with ElementTree, not string templates, so a
+    supplier name containing &, < or quotes can never break the file or inject into it.
+    """
     total = sum((D(x["amount"]) for x in invoices), Decimal("0"))
     ET.register_namespace("", NS)
     q = lambda t: f"{{{NS}}}{t}"

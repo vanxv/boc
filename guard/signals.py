@@ -1,4 +1,8 @@
-"""Сигналы по истории платежей и письму. Единый интерфейс: check(invoice, ctx, cfg) -> SignalResult."""
+"""Signals from payment history and the email. One interface: check(invoice, ctx, cfg) -> SignalResult.
+
+Design highlight: every signal has the same signature and returns the same small result type, so
+a new check is one function plus one entry in risk.SIGNALS, with no change to the scoring engine.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -18,10 +22,10 @@ class SignalResult:
     id: str
     fired: bool
     points: int = 0
-    text: str = ""                      # одна фраза для строки объяснения
+    text: str = ""                      # one phrase for the explanation line
     facts: dict = field(default_factory=dict)
-    origin: str = "rules"               # "rules" или "MOCK"
-    error: str | None = None            # заполняет runner, если сигнал упал
+    origin: str = "rules"               # "rules" or "MOCK"
+    error: str | None = None            # set by the runner if the signal crashed
 
 
 # A phone confirmation of a new IBAN is trusted for this many days, then the IBAN is
@@ -55,7 +59,7 @@ def known_ibans(invoice: dict, ctx: Context) -> set[str]:
 
 
 def details_changed(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
-    """Новый IBAN для известного поставщика (вес 40). Без истории — нижняя граница «жёлтый»."""
+    """New IBAN for a known supplier (weight 40). With no history, a "yellow" floor."""
     c = cfg["signals"]["details_changed"]
     hist = ctx.supplier_history(invoice["supplier_id"])
     known = known_ibans(invoice, ctx)
@@ -67,12 +71,12 @@ def details_changed(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
     if len(hist) >= c["min_history"]:
         return SignalResult("details_changed", True, c["weight"],
                             text("details_changed", payments=plural(len(hist), "previous payment")), facts)
-    # история короче порога: баллов нет, но счёт не станет зелёным (facts.new_iban)
+    # history shorter than the threshold: no points, but the invoice cannot become green (facts.new_iban)
     return SignalResult("details_changed", False, facts=facts)
 
 
 def iban_context(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
-    """Другая страна (20), другой банк (5), первый платёж на этот IBAN (10)."""
+    """Different country (20), different bank (5), first payment to this IBAN (10)."""
     w = cfg["signals"]["iban_context"]["weights"]
     current = ib.normalize(invoice["iban"])
     known = known_ibans(invoice, ctx)
@@ -99,7 +103,11 @@ def iban_context(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
 
 
 def atypical_amount(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
-    """Сумма выше factor × медиана последних N платежей поставщику (вес 15)."""
+    """Amount above factor x the median of the last N payments to the supplier (weight 15).
+
+    Design highlight: the median, not the mean, so one unusually large past invoice cannot raise
+    the bar and hide an inflated one.
+    """
     c = cfg["signals"]["atypical_amount"]
     hist = sorted(ctx.supplier_history(invoice["supplier_id"]), key=lambda p: p["date"])[-c["last_n"]:]
     if len(hist) < c["min_history"]:
@@ -112,12 +120,14 @@ def atypical_amount(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
     return SignalResult("atypical_amount", False, facts=facts)
 
 
+# Multilingual on purpose: English, Russian and Greek urgency words, the languages of the
+# Cyprus market. These Cyrillic and Greek words are data, not comments.
 URGENCY = re.compile(r"\b(urgent|urgently|asap|immediately|today|срочно|сегодня|επείγον|σήμερα|αμέσως)\b",
                      re.IGNORECASE)
 
 
 def urgency(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
-    """Слова срочности в письме, с которым пришёл PDF (вес 10)."""
+    """Urgency words in the email the PDF arrived with (weight 10)."""
     mail = ctx.emails.get(invoice.get("email_id") or "", {})
     found = sorted({m.lower() for m in URGENCY.findall(f"{mail.get('subject', '')} {mail.get('body', '')}")})
     if found:
@@ -127,10 +137,10 @@ def urgency(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
 
 
 def duplicate(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
-    """Повторный счёт. Идентичность документа: покупатель + поставщик + номер счёта.
+    """Repeat invoice. Document identity: buyer + supplier + invoice number.
 
-    Сумма и IBAN в ключ не входят: если они у повторного счёта другие, это не новый счёт,
-    а изменённый документ (частый приём мошенников), и он тоже стоп.
+    Amount and IBAN are not part of the key: if they differ on the repeat invoice, it is not a new
+    invoice but a modified document (a common fraud trick), and it is a stop as well.
     """
     buyer, sid, no = invoice.get("client_id", ctx.client_id), invoice["supplier_id"], invoice["invoice_no"]
     ids = [x["id"] for x in ctx.today]

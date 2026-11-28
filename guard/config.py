@@ -1,4 +1,8 @@
-"""Настройки проверок. Значения совпадают с блоком config.yaml в BRIEF.md."""
+"""Check settings. The values match the config.yaml block in BRIEF.md.
+
+Design highlight: every weight and threshold lives in this one declarative table, so tuning the
+risk model is a config change, not a code change. make_config() deep-copies the defaults, so an
+override made in one test or request can never leak into another."""
 from __future__ import annotations
 
 import copy

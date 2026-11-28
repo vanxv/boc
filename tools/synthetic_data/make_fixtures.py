@@ -1,18 +1,21 @@
-"""Генератор синтетических данных для Jinius Guard.
+"""Synthetic data generator for Jinius Guard.
 
-Подготовка до хакатона (решение п. 6 в BRIEF.md): это генератор данных, не код приложения.
-Все компании, IBAN и суммы вымышленные. IBAN валидны по контрольной сумме ISO 13616,
-но счета не существуют.
+Prepared before the hackathon (decision 6 in BRIEF.md): this is a data generator, not application code.
+All companies, IBANs and amounts are fictional. The IBANs pass the ISO 13616 checksum,
+but the accounts do not exist.
 
-Что создаёт:
-  data/fixtures/suppliers.json         эталон поставщиков (телефон, подтверждённые IBAN)
-  data/fixtures/payments_history.json  история платежей клиента (как в выписке BoC)
-  data/fixtures/invoices_today.json    счета платёжного дня (PDF из почты, поля уже разобраны)
-  data/fixtures/emails.json            текст писем, с которыми пришли PDF
-  data/mock/network_payments.json      MOCK: платежи других клиентов банка
-  data/pdfs/*.pdf                      прошлые счета, сегодняшние счета, подделка
+What it creates:
+  data/fixtures/suppliers.json         supplier reference data (phone, confirmed IBANs)
+  data/fixtures/payments_history.json  client payment history (as in a BoC statement)
+  data/fixtures/invoices_today.json    invoices of the payment day (PDFs from email, fields already parsed)
+  data/fixtures/emails.json            text of the emails the PDFs arrived with
+  data/mock/network_payments.json      MOCK: payments of other bank clients
+  data/pdfs/*.pdf                      previous invoices, today's invoices, the forgery
 
-Запуск: .venv/bin/python tools/synthetic_data/make_fixtures.py
+Run: .venv/bin/python tools/synthetic_data/make_fixtures.py
+
+Design highlight: fully deterministic. Fixed data plus reportlab's invariant mode give byte-identical
+PDFs on every run, so the tests and the live demo always see exactly the same day.
 """
 from __future__ import annotations
 
@@ -26,7 +29,7 @@ from reportlab import rl_config
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
-rl_config.invariant = 1  # одинаковые байты при каждом запуске
+rl_config.invariant = 1  # identical bytes on every run
 
 ROOT = Path(__file__).resolve().parents[2]
 FIX = ROOT / "data" / "fixtures"
@@ -39,14 +42,14 @@ PAY_DAY = date(2026, 11, 27)
 
 # ---------- IBAN ----------
 def make_iban(country: str, bban: str) -> str:
-    """IBAN с правильными контрольными цифрами (mod 97)."""
+    """IBAN with correct check digits (mod 97)."""
     digits = "".join(str(int(ch, 36)) for ch in bban + country + "00")
     check = 98 - int(digits) % 97
     return f"{country}{check:02d}{bban}"
 
 
 def cy_iban(bank: str, account: str) -> str:
-    # CY: 3 цифры банка + 5 цифр отделения + 16 символов счёта
+    # CY: 3-digit bank code + 5-digit branch + 16-character account
     return make_iban("CY", bank + "00100" + account.rjust(16, "0"))
 
 
@@ -54,22 +57,22 @@ BOC, HELLENIC = "002", "005"
 IBAN = {
     "kyriakou_boc": cy_iban(BOC, "357000410001"),
     "troodos_boc": cy_iban(BOC, "357000410002"),
-    "troodos_hellenic": cy_iban(HELLENIC, "88000410002"),  # легитимная смена банка
+    "troodos_hellenic": cy_iban(HELLENIC, "88000410002"),  # legitimate bank change
     "mesaoria_boc": cy_iban(BOC, "357000410003"),
-    "mesaoria_hellenic": cy_iban(HELLENIC, "88000410003"),  # второй рабочий счёт
+    "mesaoria_hellenic": cy_iban(HELLENIC, "88000410003"),  # second operating account
     "limassol_boc": cy_iban(BOC, "357000410005"),
     "paphos_boc": cy_iban(BOC, "357000410006"),
-    "fraud_lt": make_iban("LT", "39990" + "00000410099"),  # счёт мошенника
-    "coffee_boc": cy_iban(BOC, "357000410007"),   # поставщик в Jinius
-    "cleaning_boc": cy_iban(BOC, "357000410008"),  # поставщик в Jinius
+    "fraud_lt": make_iban("LT", "39990" + "00000410099"),  # the fraudster's account
+    "coffee_boc": cy_iban(BOC, "357000410007"),   # supplier on Jinius
+    "cleaning_boc": cy_iban(BOC, "357000410008"),  # supplier on Jinius
     "seafood_boc": cy_iban(BOC, "357000410009"),
     "linen_boc": cy_iban(BOC, "357000410010"),
-    "produce_boc": cy_iban(BOC, "357000410011"),   # поставщик в Jinius
-    "paper_boc": cy_iban(BOC, "357000410012"),     # поставщик в Jinius
+    "produce_boc": cy_iban(BOC, "357000410011"),   # supplier on Jinius
+    "paper_boc": cy_iban(BOC, "357000410012"),     # supplier on Jinius
 }
 
 
-# ---------- поставщики ----------
+# ---------- suppliers ----------
 SUPPLIERS = [
     {"id": "S-KYR", "name": "Kyriakou Fresh Dairy Ltd", "phone": "+357 22 000 101",
      "phone_source": "Jinius", "in_jinius": False,
@@ -114,10 +117,10 @@ SUPPLIERS = [
 SUP = {s["id"]: s for s in SUPPLIERS}
 
 
-# ---------- история платежей ----------
+# ---------- payment history ----------
 def history() -> list[dict]:
     rows: list[dict] = []
-    fridays = [PAY_DAY - timedelta(weeks=w) for w in range(14, 0, -1)]  # 14 пятниц до сегодня
+    fridays = [PAY_DAY - timedelta(weeks=w) for w in range(14, 0, -1)]  # 14 Fridays up to today
     kyr_amounts = [1180, 1215.5, 1240, 1195, 1260, 1230.4, 1205, 1250, 1222, 1190, 1275, 1210, 1235.8, 1248]
     lim_amounts = [410, 395.2, 420, 405, 430, 415, 398, 412.6, 425, 418, 402, 409, 433, 421]
     for i, d in enumerate(fridays):
@@ -145,13 +148,13 @@ def _pay(d: date, sid: str, iban: str, amount: float, ref: str) -> dict:
             "currency": "EUR", "reference": ref, "status": "executed", "source": "BoC statement (synthetic)"}
 
 
-# ---------- MOCK: другие клиенты банка ----------
+# ---------- MOCK: other bank clients ----------
 def network_mock() -> dict:
-    """MOCK. В тестовой среде Jinius нет данных других клиентов, поэтому они смоделированы.
+    """MOCK. The Jinius test environment has no data on other clients, so they are simulated.
 
-    Счёт мошенника встречается у 3 других клиентов от 3 разных «поставщиков» за 5 дней.
-    Новый IBAN Troodos (легитимный) встречается у 1 другого клиента от того же поставщика,
-    это не должно давать сигнал.
+    The fraudster's account appears at 3 other clients, from 3 different "suppliers", within 5 days.
+    Troodos's new (legitimate) IBAN appears at 1 other client, from the same supplier;
+    this must not produce a signal.
     """
     p = []
     fraud = IBAN["fraud_lt"]
@@ -164,7 +167,7 @@ def network_mock() -> dict:
                   "amount": 2100 + k * 350, "origin": "MOCK"})
     p.append({"date": "2026-11-25", "client_id": "C-131", "supplier_name": "Troodos Spring Water Ltd",
               "iban": IBAN["troodos_hellenic"], "amount": 310, "origin": "MOCK"})
-    for k in range(12):  # фон: обычные платежи других клиентов
+    for k in range(12):  # background: ordinary payments of other clients
         p.append({"date": (PAY_DAY - timedelta(days=1 + k)).isoformat(), "client_id": f"C-{200 + k}",
                   "supplier_name": f"Supplier {k}", "iban": cy_iban(BOC, f"5550{k:04d}"),
                   "amount": 150 + k * 40, "origin": "MOCK"})
@@ -174,7 +177,7 @@ def network_mock() -> dict:
 
 
 # ---------- PDF ----------
-LAYOUT = {  # координаты шаблона, общие для всех поставщиков (в пунктах, A4)
+LAYOUT = {  # template coordinates shared by all suppliers (in points, A4)
     "name": (50, 780), "addr": (50, 764), "title": (430, 780), "no": (430, 760), "date": (430, 746),
     "bill": (50, 700), "table_y": 640, "total": (380, 520),
     "bank_label": (50, 460), "iban": (50, 444), "bank": (50, 430), "footer": (50, 60),
@@ -219,7 +222,7 @@ def _pdf_date(dt: datetime) -> str:
 
 
 def save_genuine(path: Path, raw: bytes, sup: dict, created: datetime) -> None:
-    """Счёт, как его выпускает программа поставщика: один проход, даты создания и изменения равны."""
+    """An invoice as the supplier's software issues it: one pass, equal creation and modification dates."""
     w = PdfWriter(clone_from=PdfReader(io.BytesIO(raw)))
     w.add_metadata({"/Producer": sup["template"]["producer"], "/Creator": sup["template"]["creator"],
                     "/CreationDate": _pdf_date(created), "/ModDate": _pdf_date(created),
@@ -229,11 +232,11 @@ def save_genuine(path: Path, raw: bytes, sup: dict, created: datetime) -> None:
 
 
 def save_forgery(src: Path, dst: Path, new_iban: str, new_bank: str, edited: datetime) -> None:
-    """Подделка: мошенник правит настоящий PDF в редакторе.
+    """Forgery: the fraudster edits the genuine PDF in an editor.
 
-    Поверх строк IBAN и банка — белые прямоугольники, сверху новый текст другим шрифтом
-    (Courier). Сохранение инкрементальное: исходные байты остаются, правка дописывается в конец,
-    поэтому в файле два %%EOF. Старый IBAN остаётся в текстовом слое под прямоугольником.
+    White rectangles over the IBAN and bank lines, with new text on top in a different font
+    (Courier). The save is incremental: the original bytes stay and the edit is appended at the end,
+    so the file has two %%EOF. The old IBAN remains in the text layer under the rectangle.
     """
     L = LAYOUT
     buf = io.BytesIO()
@@ -255,9 +258,9 @@ def save_forgery(src: Path, dst: Path, new_iban: str, new_bank: str, edited: dat
         w.write(f)
 
 
-# ---------- счета ----------
+# ---------- invoices ----------
 def invoices() -> tuple[list[dict], list[dict], list[dict]]:
-    """Возвращает (прошлые счета для шаблона, счета платёжного дня, письма)."""
+    """Returns (previous invoices for the template, invoices of the payment day, emails)."""
     previous = [
         ("S-KYR", "INV-K-0466", "2026-11-16", [("Fresh milk 1L x 600", 780.0), ("Halloumi 250g x 180", 468.0)], IBAN["kyriakou_boc"], "Bank of Cyprus"),
         ("S-TRO", "TSW-912", "2026-11-09", [("Spring water 1.5L x 60 packs", 298.0)], IBAN["troodos_boc"], "Bank of Cyprus"),
@@ -374,7 +377,7 @@ def main() -> None:
          "_fixture_case": r["case"]} for r in jinius_rows]})
     _dump(FIX / "emails.json", emails)
     _dump(MOCK / "network_payments.json", network_mock())
-    print(f"OK: {len(rows)} счетов на сегодня, {len(prev_rows)} прошлых, PDF в {PDFS.relative_to(ROOT)}")
+    print(f"OK: {len(rows)} invoices for today, {len(prev_rows)} previous, PDFs in {PDFS.relative_to(ROOT)}")
 
 
 def _dump(path: Path, obj) -> None:
