@@ -191,10 +191,16 @@ def in_jinius(inv: dict) -> bool:
     return bool(inv.get("in_jinius", inv.get("channel") == "jinius"))
 
 
+def is_stopped(item: dict) -> bool:
+    """Money the owner stopped today: invoices cancelled with "Do not pay"."""
+    return item["payment_status"] == payment.CANCELLED
+
+
 def day_payload(state: AppState) -> dict:
     items = [serialize_invoice(state, inv) for inv in state.invoices]
     summary = {lvl: sum(1 for i in items if i["risk_level"] == lvl) for lvl in ("green", "yellow", "red")}
     summary["checks"] = sum(1 for s in state.cfg["signals"].values() if s["enabled"])
+    summary["stopped_amount"] = money(sum((D(i["amount"]) for i in items if is_stopped(i)), Decimal("0")))
     suppliers: dict[str, bool] = {}
     for inv in state.invoices:
         suppliers[inv["supplier_id"]] = suppliers.get(inv["supplier_id"], True) and in_jinius(inv)

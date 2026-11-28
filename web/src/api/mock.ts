@@ -106,6 +106,9 @@ export const mockApi: GuardApi = {
   async getDay() {
     const state = await getSession()
     settleBatches(state)
+    state.day.summary.stopped_amount = state.day.invoices
+      .filter(i => i.payment_status === 'cancelled')
+      .reduce((sum, i) => Math.round((sum + i.amount) * 100) / 100, 0)
     return structuredClone(state.day)
   },
 

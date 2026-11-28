@@ -36,12 +36,14 @@ def test_scenario(day, client, clock):
     body = client.get("/api/day").json()
     assert {k: body["summary"][k] for k in ("green", "yellow", "red")} == {"green": 8, "yellow": 2, "red": 2}
     assert body["jinius_counter"] == {"outside": 7, "total": 11}
+    assert body["summary"]["stopped_amount"] == 0.0   # nothing cancelled yet
 
     # 1. forged Kyriakou invoice: red, owner cancels it
     kyr = invoice(client, ids["red_forgery"])
     assert kyr["invoice_no"] == "INV-K-0471" and kyr["risk_level"] == "red"
     r = client.post(f"/api/invoices/{kyr['id']}/cancel")
     assert r.status_code == 200 and r.json()["payment_status"] == "cancelled"
+    assert client.get("/api/day").json()["summary"]["stopped_amount"] == 1840.0   # the red-case finale
 
     # 2. Troodos: yellow, confirmed by phone, becomes green
     assert invoice(client, ids["yellow_bank_change"])["risk_level"] == "yellow"
@@ -65,6 +67,11 @@ def test_scenario(day, client, clock):
     dup = invoice(client, ids["duplicate"])
     assert dup["invoice_no"] == "LBS/2026/324" and dup["risk_level"] == "red"
     assert invoice(client, ids["green_normal"])["risk_level"] == "green"
+    # paying greens and confirming yellows does not change what was stopped
+    assert client.get("/api/day").json()["summary"]["stopped_amount"] == 1840.0
+    r = client.post(f"/api/invoices/{dup['id']}/cancel")
+    assert r.status_code == 200
+    assert client.get("/api/day").json()["summary"]["stopped_amount"] == 2258.0   # + LBS duplicate 418
 
 
 def test_all_four_jinius_invoices_are_payable_in_one_batch(day, client):

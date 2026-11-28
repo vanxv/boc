@@ -4,7 +4,8 @@
     "green": 8,
     "yellow": 2,
     "red": 2,
-    "checks": 7
+    "checks": 7,
+    "stopped_amount": 0.0
   },
   "jinius_counter": {
     "outside": 7,
