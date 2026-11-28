@@ -28,5 +28,23 @@
     "from": "hello@paphos-packaging.example",
     "subject": "First order invoice",
     "body": "Thank you for your first order. Invoice PP-0001 attached."
+  },
+  {
+    "id": "E-6",
+    "from": "billing@limassol-bakery.example",
+    "subject": "Invoice LBS/2026/324 (resend)",
+    "body": "Resending our invoice in case the first email did not arrive."
+  },
+  {
+    "id": "E-7",
+    "from": "office@ayianapa-seafood.example",
+    "subject": "Invoice ANS-115",
+    "body": "Invoice for this week's delivery is attached."
+  },
+  {
+    "id": "E-8",
+    "from": "billing@kyrenia-linen.example",
+    "subject": "Invoice KLS-215",
+    "body": "Please find the invoice attached, payment terms as usual."
   }
 ]

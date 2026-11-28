@@ -1,0 +1,77 @@
+{
+  "total": 4,
+  "items": [
+    {
+      "id": "JIN-6",
+      "invoiceNumber": "NCR-715",
+      "issueDate": "2026-11-24",
+      "buyer": {
+        "id": "C-001"
+      },
+      "supplier": {
+        "id": "S-NCR",
+        "name": "Nicosia Coffee Roasters Ltd",
+        "iban": "CY39002001000000357000410007"
+      },
+      "totalAmount": {
+        "value": "548.00",
+        "currency": "EUR"
+      },
+      "_fixture_case": "green_jinius_coffee"
+    },
+    {
+      "id": "JIN-7",
+      "invoiceNumber": "LCS-314",
+      "issueDate": "2026-11-25",
+      "buyer": {
+        "id": "C-001"
+      },
+      "supplier": {
+        "id": "S-LCS",
+        "name": "Larnaca Cleaning Supplies Ltd",
+        "iban": "CY12002001000000357000410008"
+      },
+      "totalAmount": {
+        "value": "214.00",
+        "currency": "EUR"
+      },
+      "_fixture_case": "green_jinius_cleaning"
+    },
+    {
+      "id": "JIN-11",
+      "invoiceNumber": "LGP-315",
+      "issueDate": "2026-11-25",
+      "buyer": {
+        "id": "C-001"
+      },
+      "supplier": {
+        "id": "S-LGP",
+        "name": "Limni Greenhouse Produce Ltd",
+        "iban": "CY28002001000000357000410011"
+      },
+      "totalAmount": {
+        "value": "346.00",
+        "currency": "EUR"
+      },
+      "_fixture_case": "green_jinius_produce"
+    },
+    {
+      "id": "JIN-12",
+      "invoiceNumber": "PPG-415",
+      "issueDate": "2026-11-26",
+      "buyer": {
+        "id": "C-001"
+      },
+      "supplier": {
+        "id": "S-PPG",
+        "name": "Polis Paper Goods Ltd",
+        "iban": "CY98002001000000357000410012"
+      },
+      "totalAmount": {
+        "value": "172.00",
+        "currency": "EUR"
+      },
+      "_fixture_case": "green_jinius_paper"
+    }
+  ]
+}

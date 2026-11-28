@@ -25,8 +25,8 @@ from pypdf import PdfReader
 
 from . import iban as ib
 from .data import Context
-from .network import _days
 from .signals import SignalResult
+from .texts import plural, text
 
 PRIORITY = ["iban_font", "covered_text", "white_patch", "template_block",
             "incremental", "producer_changed", "mod_after_create"]
@@ -94,7 +94,7 @@ def _template_words(page) -> set[tuple]:
 def _span(minutes: float) -> str:
     if minutes >= 24 * 60:
         d = round(minutes / (24 * 60))
-        return _days(d)
+        return plural(d, "day")
     if minutes >= 60:
         return f"{round(minutes / 60)} h"
     return f"{round(minutes)} min"
@@ -129,17 +129,18 @@ def analyze(pdf: Path, expected_iban: str, previous: Path | None = None, mod_aft
     ref_font = prev["line"].font if prev and prev["line"] else body
     ref_size = prev["line"].size if prev and prev["line"] else target.size
     if target.font != ref_font or abs(target.size - ref_size) > 0.2:
-        anomalies.append({"code": "iban_font", "text": "the IBAN block is set in a different font",
-                          "detail": f"{target.font} {target.size:g} pt; the previous invoice and the rest of the document use {ref_font} {ref_size:g} pt"})
+        anomalies.append({"code": "iban_font", "text": text("iban_font"),
+                          "detail": text("iban_font_detail", font=target.font, size=f"{target.size:g}",
+                                         ref_font=ref_font, ref_size=f"{ref_size:g}")})
 
     # 2. Текст под IBAN и 3. белый прямоугольник
     under = [ln for ln in lines if ln is not target and _overlap(ln, target.x0, target.x1, target.top, target.bottom)]
     if under:
-        anomalies.append({"code": "covered_text", "text": "different text remains in the file under the new IBAN"})
+        anomalies.append({"code": "covered_text", "text": text("covered_text")})
     patches = [r for r in rects if r.get("fill") and _is_white(r.get("non_stroking_color"))
                and _overlap(target, r["x0"], r["x1"], r["top"], r["bottom"])]
     if patches:
-        anomalies.append({"code": "white_patch", "text": "the payment details are covered by a white rectangle"})
+        anomalies.append({"code": "white_patch", "text": text("white_patch")})
 
     # 4. Шаблон прошлого счёта
     if prev:
@@ -150,12 +151,12 @@ def analyze(pdf: Path, expected_iban: str, previous: Path | None = None, mod_aft
         block_differs = pl is not None and (pl.font != target.font or abs(pl.top - target.top) > 2 or abs(pl.x0 - target.x0) > 2)
         if facts["template_match"] and block_differs:
             anomalies.append({"code": "template_block",
-                              "text": "same template as the supplier's previous invoice, but a different payment details block"})
+                              "text": text("template_block")})
 
     # 5. Инкрементальное сохранение
     if facts["eof_count"] > 1:
         anomalies.append({"code": "incremental",
-                          "text": f"the file was appended to after the original (versions in file: {facts['eof_count']})"})
+                          "text": text("incremental", versions=facts["eof_count"])})
 
     # 6. Программа
     producer, creator = meta.get("/Producer"), meta.get("/Creator")
@@ -164,7 +165,7 @@ def analyze(pdf: Path, expected_iban: str, previous: Path | None = None, mod_aft
         p_prod, p_creat = prev["meta"].get("/Producer"), prev["meta"].get("/Creator")
         if producer != p_prod or (creator and p_creat and creator != p_creat):
             anomalies.append({"code": "producer_changed",
-                              "text": f"the file was made by a different program ({producer}); previous invoices used {p_prod}"})
+                              "text": text("producer_changed", producer=producer, previous=p_prod)})
 
     # 7. Даты
     created = getattr(meta, "creation_date", None)
@@ -173,7 +174,7 @@ def analyze(pdf: Path, expected_iban: str, previous: Path | None = None, mod_aft
         minutes = (modified - created).total_seconds() / 60
         facts["minutes_after_create"] = round(minutes)
         if minutes > mod_after_create_min:
-            anomalies.append({"code": "mod_after_create", "text": f"the file was modified {_span(minutes)} after creation"})
+            anomalies.append({"code": "mod_after_create", "text": text("mod_after_create", span=_span(minutes))})
 
     anomalies.sort(key=lambda a: PRIORITY.index(a["code"]))
     return {"anomalies": anomalies, "facts": facts}

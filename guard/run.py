@@ -1,12 +1,13 @@
 """Прогон платёжного дня в консоли: .venv/bin/python -m guard.run"""
 from __future__ import annotations
 
-from .data import load
+from .sources import load_day
 from .risk import assess, render
+from .settings import ROOT
 
 
 def main() -> None:
-    ctx, invoices = load()
+    ctx, invoices = load_day(ROOT)
     for inv in invoices:
         print(render(assess(inv, ctx), inv))
         print()

@@ -9,6 +9,7 @@ from datetime import date
 from . import iban as ib
 from .data import Context
 from .money import D, q
+from .texts import plural, text
 
 
 @dataclass
@@ -29,10 +30,6 @@ def known_ibans(invoice: dict, ctx: Context) -> set[str]:
     return known
 
 
-def _plural_payments(n: int) -> str:
-    return f"{n} previous payment" + ("" if n == 1 else "s")
-
-
 def details_changed(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
     """Новый IBAN для известного поставщика (вес 40). Без истории — нижняя граница «жёлтый»."""
     c = cfg["signals"]["details_changed"]
@@ -45,7 +42,7 @@ def details_changed(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
         return SignalResult("details_changed", False, facts=facts)
     if len(hist) >= c["min_history"]:
         return SignalResult("details_changed", True, c["weight"],
-                            f"IBAN does not match {_plural_payments(len(hist))} to this supplier", facts)
+                            text("details_changed", payments=plural(len(hist), "previous payment")), facts)
     # история короче порога: баллов нет, но счёт не станет зелёным (facts.new_iban)
     return SignalResult("details_changed", False, facts=facts)
 
@@ -61,18 +58,18 @@ def iban_context(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
         banks = {(ib.country(x), ib.bank_code(x)) for x in known}
         if ib.country(current) not in countries:
             points += w["country"]
-            parts.append(f"IBAN is in a different country ({ib.country(current)}); previously only {', '.join(sorted(countries))}")
+            parts.append(text("iban_country_change", country=ib.country(current), countries=", ".join(sorted(countries))))
             facts["country_change"] = True
         elif (ib.country(current), ib.bank_code(current)) not in banks:
             points += w["bank"]
-            parts.append(f"different bank ({ib.bank_name(current)})")
+            parts.append(text("iban_bank_change", bank=ib.bank_name(current)))
             facts["bank_change"] = True
     confirmed = {ib.normalize(x) for x in ctx.suppliers.get(invoice["supplier_id"], {}).get("confirmed_ibans", [])}
     paid_before = current in confirmed or any(
         ib.normalize(p["iban"]) == current for p in ctx.history if p["client_id"] == ctx.client_id)
     if not paid_before:
         points += w["first_payment"]
-        parts.append("first payment to this IBAN")
+        parts.append(text("iban_first_payment"))
         facts["first_payment"] = True
     return SignalResult("iban_context", points > 0, points, "; ".join(parts), facts)
 
@@ -87,7 +84,7 @@ def atypical_amount(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
     facts = {"median": float(median), "factor": c["factor"]}
     if D(invoice["amount"]) > D(c["factor"]) * median:
         return SignalResult("atypical_amount", True, c["weight"],
-                            f"amount €{q(invoice['amount']):,.2f} is above usual (median €{median:,.2f})", facts)
+                            text("atypical_amount", amount=f"{q(invoice['amount']):,.2f}", median=f"{median:,.2f}"), facts)
     return SignalResult("atypical_amount", False, facts=facts)
 
 
@@ -101,7 +98,7 @@ def urgency(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
     found = sorted({m.lower() for m in URGENCY.findall(f"{mail.get('subject', '')} {mail.get('body', '')}")})
     if found:
         return SignalResult("urgency", True, cfg["signals"]["urgency"]["weight"],
-                            "the email pressures for quick payment", {"words": found})
+                            text("urgency"), {"words": found})
     return SignalResult("urgency", False)
 
 
@@ -124,9 +121,9 @@ def duplicate(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
     paid = bool(prior)
     modified = any(D(o["amount"]) != D(invoice["amount"]) or ib.normalize(o["iban"]) != ib.normalize(invoice["iban"])
                    for o in prior + prior_today)
-    where = "already paid" if paid else "arrived a second time today"
-    text = f"invoice {no} {where}" + (", but its amount or IBAN has changed" if modified else "")
-    return SignalResult("duplicate", True, 0, text, {"paid_before": paid, "modified": modified})
+    msg = text("duplicate_paid" if paid else "duplicate_today", no=no,
+               modified=text("duplicate_modified") if modified else "")
+    return SignalResult("duplicate", True, 0, msg, {"paid_before": paid, "modified": modified})
 
 
 def days_inclusive(first: date, last: date) -> int:

@@ -13,6 +13,6 @@ def day():
     """Контекст и счета платёжного дня. Данные генерируются заново — генератор детерминированный."""
     import make_fixtures
     make_fixtures.main()
-    from guard.data import load
-    ctx, invoices = load(ROOT)
+    from guard.sources import load_day
+    ctx, invoices = load_day(ROOT)
     return ctx, {inv["case"]: inv for inv in invoices}

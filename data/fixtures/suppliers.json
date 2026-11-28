@@ -108,6 +108,66 @@
         "producer": "PackSoft 7",
         "creator": "PackSoft"
       }
+    },
+    {
+      "id": "S-ANS",
+      "name": "Ayia Napa Seafood Ltd",
+      "phone": "+357 23 000 111",
+      "phone_source": "Jinius",
+      "in_jinius": false,
+      "confirmed_ibans": [
+        "CY82002001000000357000410009"
+      ],
+      "template": {
+        "body_font": "Helvetica",
+        "producer": "SeaBooks 2.0",
+        "creator": "SeaBooks"
+      }
+    },
+    {
+      "id": "S-KLS",
+      "name": "Kyrenia Linen Supplies Ltd",
+      "phone": "+357 22 000 112",
+      "phone_source": "Jinius",
+      "in_jinius": false,
+      "confirmed_ibans": [
+        "CY55002001000000357000410010"
+      ],
+      "template": {
+        "body_font": "Times-Roman",
+        "producer": "Linen Billing 3.1",
+        "creator": "Linen Billing"
+      }
+    },
+    {
+      "id": "S-LGP",
+      "name": "Limni Greenhouse Produce Ltd",
+      "phone": "+357 26 000 113",
+      "phone_source": "Jinius",
+      "in_jinius": true,
+      "confirmed_ibans": [
+        "CY28002001000000357000410011"
+      ],
+      "template": {
+        "body_font": "Helvetica",
+        "producer": "Jinius",
+        "creator": "Jinius"
+      }
+    },
+    {
+      "id": "S-PPG",
+      "name": "Polis Paper Goods Ltd",
+      "phone": "+357 26 000 114",
+      "phone_source": "Jinius",
+      "in_jinius": true,
+      "confirmed_ibans": [
+        "CY98002001000000357000410012"
+      ],
+      "template": {
+        "body_font": "Helvetica",
+        "producer": "Jinius",
+        "creator": "Jinius"
+      }
     }
   ],
   "previous_invoices": [
