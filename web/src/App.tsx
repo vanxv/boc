@@ -7,6 +7,7 @@ import type { Decision } from '@/components/RiskCard'
 import type { Invoice } from '@/api/types'
 import { ApiLog } from '@/components/ApiLog'
 import { InvoiceTable } from '@/components/InvoiceTable'
+import { JiniusCounter } from '@/components/JiniusCounter'
 import { PaymentSummary } from '@/components/PaymentSummary'
 import { Card } from '@/components/ui/card'
 import { useDay } from '@/hooks/useDay'
@@ -71,6 +72,7 @@ export default function App() {
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,22%)]">
         <div className="grid min-w-0 gap-5">
           {day && invoices ? <><PaymentSummary summary={day.summary} /><BatchPayment invoices={invoices} batch={batch} disabled={busy || loadFailed} />
+              <JiniusCounter counter={day.jinius_counter} />
               <InvoiceTable invoices={invoices} uncertainIds={batch.payment && !batch.payment.response ? batch.payment.ids : []} disabled={busy || loadFailed || batch.locked} onDecision={applyDecision} /></>
             : <Card role="status" className="p-6 shadow-none">{loadFailed ? 'Invoice data is unavailable.' : 'Loading invoices…'}</Card>}
         </div>
