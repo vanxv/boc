@@ -21,7 +21,7 @@ from .money import q
 from .network import network
 from .pdf_forensics import pdf_forensics
 from .signals import (SignalResult, atypical_amount, details_changed, duplicate, iban_context,
-                      urgency)
+                      phone_mismatch, urgency)
 from .texts import text
 
 SIGNALS = {
@@ -31,13 +31,15 @@ SIGNALS = {
     "pdf_forensics": pdf_forensics,
     "atypical_amount": atypical_amount,
     "urgency": urgency,
+    "phone_mismatch": phone_mismatch,
     "duplicate": duplicate,
 }
 
 LEVEL_RU = {"green": "green", "yellow": "yellow", "red": "red"}
 
 # Order of facts in the explanation line: first what the owner understands without explanation.
-LINE_ORDER = ["duplicate", "details_changed", "network", "pdf_forensics", "iban_context", "atypical_amount", "urgency"]
+LINE_ORDER = ["duplicate", "details_changed", "network", "pdf_forensics", "phone_mismatch", "iban_context",
+              "atypical_amount", "urgency"]
 LINE_MAX = 3
 
 # Signals that need an IBAN. If the IBAN is missing or invalid, they are skipped instead of crashing.
@@ -83,10 +85,13 @@ def _run(name: str, invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
         return SignalResult(name, False, error=f"{type(exc).__name__}: {exc}")
 
 
-def _action(level: str, invoice: dict, ctx: Context, new_iban: bool) -> str:
+def _action(level: str, invoice: dict, ctx: Context, new_iban: bool, other_phone: str | None = None) -> str:
     sup = ctx.suppliers.get(invoice.get("supplier_id"), {})
     phone, src = sup.get("phone"), sup.get("phone_source")
-    call = text("call_with_phone", source=src, phone=phone) if phone else text("call_without_phone")
+    if phone and other_phone:
+        call = text("call_not_other_phone", source=src, phone=phone, other=other_phone)
+    else:
+        call = text("call_with_phone", source=src, phone=phone) if phone else text("call_without_phone")
     vop = text("vop_warning") if new_iban else ""
     if level in ("red", "yellow"):
         return text(f"action_{level}", call=call, vop=vop)
@@ -144,7 +149,9 @@ def assess(invoice: dict, ctx: Context, cfg: dict | None = None) -> Decision:
     line = line[0].upper() + line[1:]
 
     uses_mock = any(r.fired and r.origin == "MOCK" for r in results)
-    return Decision(invoice.get("id", ""), level, score, line, _action(level, invoice, ctx, new_iban),
+    pm = by_id.get("phone_mismatch")
+    other_phone = pm.facts["other_phones"][0] if pm and pm.fired else None
+    return Decision(invoice.get("id", ""), level, score, line, _action(level, invoice, ctx, new_iban, other_phone),
                     results, floors, uses_mock)
 
 

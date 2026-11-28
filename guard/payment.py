@@ -18,7 +18,7 @@ from . import iban as ib
 from .data import Context
 from .money import D, fmt
 from .risk import assess
-from .signals import iban_key
+from .signals import iban_key, number_key
 
 PENDING, PAID, UNPAID, UNKNOWN, CANCELLED = "pending", "paid", "unpaid", "unknown", "cancelled"
 # unknown: the submission was not confirmed (timeout, dropped connection). The money may have left, so we do
@@ -45,9 +45,16 @@ def status_key(inv: dict) -> tuple[str, str, str]:
     return c, s, f"{no}#{inv['id']}"
 
 
+def same_document(a: dict, b: dict) -> bool:
+    """Same buyer, supplier and invoice number, the number compared as signals.number_key does
+    ("LBS-2026-324" == "LBS/2026/324"). doc_key itself stays raw: it is part of stored status keys."""
+    return (a["client_id"], a["supplier_id"]) == (b["client_id"], b["supplier_id"]) \
+        and number_key(a["invoice_no"]) == number_key(b["invoice_no"])
+
+
 def doc_in_flight(inv: dict, ctx: Context, ledger: "Ledger") -> bool:
     """True when ANOTHER invoice with the same document identity is already pending, paid or unknown."""
-    return any(x["id"] != inv["id"] and doc_key(x) == doc_key(inv)
+    return any(x["id"] != inv["id"] and same_document(x, inv)
                and ledger.of(x) in (PENDING, PAID, UNKNOWN) for x in ctx.today)
 
 
@@ -115,7 +122,7 @@ def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = No
             rejected.append({"id": i, "reason": "unknown_invoice"}); continue
         if ledger.of(inv) != UNPAID:
             rejected.append({"id": i, "reason": f"payment_status_{ledger.of(inv)}"}); continue
-        if doc_in_flight(inv, ctx, ledger) or any(doc_key(a) == doc_key(inv) for a in accepted):
+        if doc_in_flight(inv, ctx, ledger) or any(same_document(a, inv) for a in accepted):
             rejected.append({"id": i, "reason": "duplicate_document_in_flight"}); continue
         bad = invalid_amount_or_currency(inv)
         if bad:

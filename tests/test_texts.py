@@ -76,5 +76,5 @@ def test_red_line_reference(day):
 def test_vocabulary_in_actions_and_empty_line(day):
     ctx, cases = day
     assert assess(cases["red_forgery"], ctx).action.startswith("Stopped before payment")
-    assert assess(cases["green_normal"], ctx).line == "No signals in 7 checks"
+    assert assess(cases["green_normal"], ctx).line == "No signals in 8 checks"
     assert assess(cases["green_normal"], ctx).action == "OK to pay."

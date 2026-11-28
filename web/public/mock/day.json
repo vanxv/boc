@@ -4,7 +4,7 @@
     "green": 8,
     "yellow": 2,
     "red": 2,
-    "checks": 7,
+    "checks": 8,
     "stopped_amount": 0.0
   },
   "jinius_counter": {
@@ -24,9 +24,9 @@
       "iban_masked": "LT69 … 0099",
       "risk_level": "red",
       "payment_status": "unpaid",
-      "score": 150,
+      "score": 170,
       "line": "IBAN does not match 14 previous payments to this supplier; this IBAN was seen at 3 other clients within 5 days (MOCK); the IBAN block is set in a different font",
-      "action": "Stopped before payment. Do not pay until you verify: call the supplier on the number from Jinius: +357 22 000 101 (not the number from the email). If the bank shows \"close match\" or \"no match\", it is not a typo: do not proceed without a call.",
+      "action": "Stopped before payment. Do not pay until you verify: call the supplier on the number from Jinius: +357 22 000 101, not the number ending 337 given in the email or invoice. If the bank shows \"close match\" or \"no match\", it is not a typo: do not proceed without a call.",
       "anomalies": [
         {
           "code": "iban_font",
@@ -73,7 +73,7 @@
       "risk_level": "green",
       "payment_status": "unpaid",
       "score": 0,
-      "line": "No signals in 7 checks",
+      "line": "No signals in 8 checks",
       "action": "OK to pay.",
       "anomalies": [],
       "uses_mock": false
@@ -109,7 +109,7 @@
       "risk_level": "green",
       "payment_status": "unpaid",
       "score": 0,
-      "line": "No signals in 7 checks",
+      "line": "No signals in 8 checks",
       "action": "OK to pay.",
       "anomalies": [],
       "uses_mock": false
@@ -150,7 +150,7 @@
       "risk_level": "green",
       "payment_status": "unpaid",
       "score": 0,
-      "line": "No signals in 7 checks",
+      "line": "No signals in 8 checks",
       "action": "OK to pay.",
       "anomalies": [],
       "uses_mock": false
@@ -168,7 +168,7 @@
       "risk_level": "green",
       "payment_status": "unpaid",
       "score": 0,
-      "line": "No signals in 7 checks",
+      "line": "No signals in 8 checks",
       "action": "OK to pay.",
       "anomalies": [],
       "uses_mock": false
@@ -204,7 +204,7 @@
       "risk_level": "green",
       "payment_status": "unpaid",
       "score": 0,
-      "line": "No signals in 7 checks",
+      "line": "No signals in 8 checks",
       "action": "OK to pay.",
       "anomalies": [],
       "uses_mock": false
@@ -222,7 +222,7 @@
       "risk_level": "green",
       "payment_status": "unpaid",
       "score": 0,
-      "line": "No signals in 7 checks",
+      "line": "No signals in 8 checks",
       "action": "OK to pay.",
       "anomalies": [],
       "uses_mock": false
@@ -240,7 +240,7 @@
       "risk_level": "green",
       "payment_status": "unpaid",
       "score": 0,
-      "line": "No signals in 7 checks",
+      "line": "No signals in 8 checks",
       "action": "OK to pay.",
       "anomalies": [],
       "uses_mock": false
@@ -258,7 +258,7 @@
       "risk_level": "green",
       "payment_status": "unpaid",
       "score": 0,
-      "line": "No signals in 7 checks",
+      "line": "No signals in 8 checks",
       "action": "OK to pay.",
       "anomalies": [],
       "uses_mock": false

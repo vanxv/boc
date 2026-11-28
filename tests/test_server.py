@@ -52,7 +52,7 @@ def test_day_matches_fixture_and_summary(client):
     assert body["pay_day"] == fixture["pay_day"]
     for lvl in ("green", "yellow", "red"):
         assert body["summary"][lvl] == sum(1 for i in body["invoices"] if i["risk_level"] == lvl)
-    assert body["summary"]["checks"] == 7
+    assert body["summary"]["checks"] == 8
     suppliers = {i["supplier_id"]: False for i in fixture["invoices"]}
     suppliers.update({i["supplier_id"]: True for i in load_day(ROOT)[1] if i["channel"] == "jinius"})
     assert body["jinius_counter"] == {"outside": sum(not v for v in suppliers.values()), "total": len(suppliers)}

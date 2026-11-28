@@ -300,7 +300,7 @@ def invoices() -> tuple[list[dict], list[dict], list[dict]]:
     ]
     emails = [
         {"id": "E-1", "from": "accounts@kyriakou-fresh-dairy.example", "subject": "URGENT: new bank details",
-         "body": "Dear customer, our bank account has changed. Please settle invoice INV-K-0471 today to the new account in the attached invoice. Urgent, thank you."},
+         "body": "Dear customer, our bank account has changed. Please settle invoice INV-K-0471 today to the new account in the attached invoice. If you need to confirm, call our accounts office on +357 99 412 337. Urgent, thank you."},
         {"id": "E-2", "from": "billing@limassol-bakery.example", "subject": "Invoice LBS/2026/324",
          "body": "Please find attached our invoice for this week's delivery."},
         {"id": "E-3", "from": "office@troodos-water.example", "subject": "Invoice TSW-914 and new bank account",

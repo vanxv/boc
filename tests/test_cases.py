@@ -4,6 +4,8 @@ plus false positives and fail-closed.
 Beyond the happy paths: false positives, fail-closed behaviour and lost responses, the failure
 modes that matter in payments."""
 import copy
+
+import pytest
 import sys
 
 import make_fixtures as mf
@@ -38,7 +40,7 @@ def test_green_normal_payment(day):
     ctx, inv = day
     d = assess(inv["green_normal"], ctx)
     assert d.level == "green" and d.score == 0 and not fired(d)
-    assert d.line == "No signals in 7 checks"
+    assert d.line == "No signals in 8 checks"
 
 
 def test_yellow_legit_bank_change(day):
@@ -315,3 +317,84 @@ def test_day_is_eight_green_two_yellow_two_red(day):
     levels = [assess(x, ctx).level for x in ctx.today]
     assert len(levels) == 12
     assert (levels.count("green"), levels.count("yellow"), levels.count("red")) == (8, 2, 2)
+
+
+# ---------- targeted fraud scenarios ----------
+
+def _with(ctx, inv, **changes):
+    """A copy of the context and invoice with the given changes; ctx.today holds only this invoice."""
+    c = copy.copy(ctx)
+    c.emails = dict(ctx.emails)
+    i = {**inv, **changes}
+    c.today = [i]
+    return c, i
+
+
+def test_red_case_names_the_fraudsters_phone_and_sends_the_owner_to_the_reference_number(day):
+    """Scenario "confirm by phone": the email says call +357 99 412 337. Guard says call the Jinius number."""
+    ctx, inv = day
+    d = assess(inv["red_forgery"], ctx)
+    assert "phone_mismatch" in fired(d)
+    assert "+357 22 000 101, not the number ending 337" in d.action
+
+
+def test_phone_in_email_that_differs_from_reference_makes_green_yellow(day):
+    ctx, inv = day
+    c, i = _with(ctx, inv["green_normal"], email_id="E-X")
+    c.emails["E-X"] = {"subject": "Invoice", "body": "Questions? Call us on 99 123 456."}
+    d = assess(i, c)
+    assert d.level == "yellow" and fired(d) == {"phone_mismatch"}
+    assert "ending 456" in d.line and "not the number ending 456" in d.action
+
+
+@pytest.mark.parametrize("body", [
+    "Call us on +357 25 000 105 if anything is unclear.",       # the reference number, with country code
+    "Tel: 25000105",                                            # the reference number, no spaces
+    "Pay to CY93 0020 0100 0000 3570 0041 0005, total 418.00, invoice LBS/2026/324 of 23.11.2026",  # no phone
+])
+def test_no_phone_signal_for_the_reference_number_or_for_ibans_and_amounts(day, body):
+    ctx, inv = day
+    c, i = _with(ctx, inv["green_normal"], email_id="E-X")
+    c.emails["E-X"] = {"subject": "Invoice", "body": body}
+    assert "phone_mismatch" not in fired(assess(i, c))
+
+
+def test_no_phone_signal_without_a_reference_number(day):
+    ctx, inv = day
+    c, i = _with(ctx, inv["yellow_new_supplier"], email_id="E-X")      # Paphos: no phone on record
+    c.emails["E-X"] = {"subject": "Invoice", "body": "Call 99 123 456"}
+    assert "phone_mismatch" not in fired(assess(i, c))
+
+
+@pytest.mark.parametrize("variant", ["LBS-2026-324", "lbs/2026/324", "LBS 2026 324", "LBS2026324"])
+def test_duplicate_is_found_when_only_punctuation_or_case_differs(day, variant):
+    """Scenario "repeat invoice the system did not recognise": the second copy rewrites the number."""
+    ctx, inv = day
+    original, dup = inv["green_normal"], {**inv["red_duplicate"], "invoice_no": variant}
+    c = copy.copy(ctx)
+    c.today = [original, dup]
+    d = assess(dup, c)
+    assert d.level == "red" and "duplicate" in fired(d)
+
+
+def test_leading_zeros_keep_invoice_numbers_apart(day):
+    ctx, inv = day
+    original, other = inv["green_normal"], {**inv["red_duplicate"], "invoice_no": "LBS/2026/0324"}
+    c = copy.copy(ctx)
+    c.today = [original, other]
+    assert "duplicate" not in fired(assess(other, c))
+
+
+def test_payment_does_not_send_a_renumbered_duplicate_twice(day):
+    from guard.payment import same_document
+    ctx, inv = day
+    assert same_document(inv["green_normal"], {**inv["red_duplicate"], "invoice_no": "LBS-2026-324"})
+
+
+def test_small_amount_to_a_new_iban_is_still_yellow(day):
+    """Scenario "small payments": €50 to a new IBAN of a known supplier is not waved through."""
+    ctx, inv = day
+    new_iban = inv["yellow_bank_change"]["iban"]
+    c, i = _with(ctx, inv["green_normal"], amount=50.0, iban=new_iban)
+    d = assess(i, c)
+    assert d.level != "green" and "new_iban" in d.floors

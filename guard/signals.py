@@ -10,6 +10,10 @@ import re
 import statistics
 from dataclasses import dataclass, field
 from datetime import date
+from functools import lru_cache
+from pathlib import Path
+
+import pdfplumber
 
 from . import iban as ib
 from .data import Context
@@ -136,20 +140,28 @@ def urgency(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
     return SignalResult("urgency", False)
 
 
+def number_key(no: str | None) -> str:
+    """Invoice number for comparison: case, spaces and punctuation ignored, so "LBS-2026-324",
+    "lbs/2026/324" and "LBS 2026 324" are one document. Leading zeros are kept: "INV-0471" and
+    "INV-471" may be different invoices."""
+    return re.sub(r"[^0-9A-Z]", "", str(no or "").upper())
+
+
 def duplicate(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
-    """Repeat invoice. Document identity: buyer + supplier + invoice number.
+    """Repeat invoice. Document identity: buyer + supplier + invoice number (compared by number_key).
 
     Amount and IBAN are not part of the key: if they differ on the repeat invoice, it is not a new
     invoice but a modified document (a common fraud trick), and it is a stop as well.
     """
     buyer, sid, no = invoice.get("client_id", ctx.client_id), invoice["supplier_id"], invoice["invoice_no"]
+    key = number_key(no)
     ids = [x["id"] for x in ctx.today]
     pos = ids.index(invoice["id"]) if invoice["id"] in ids else len(ids)
     prior = [{"amount": p["amount"], "iban": p["iban"]} for p in ctx.supplier_history(sid)
-             if p["reference"] == no and p["client_id"] == buyer and p.get("invoice_id") != invoice["id"]]
+             if number_key(p["reference"]) == key and p["client_id"] == buyer and p.get("invoice_id") != invoice["id"]]
     prior_today = [{"amount": x["amount"], "iban": x["iban"]} for x in ctx.today[:pos]
                    if x.get("client_id", ctx.client_id) == buyer and x["supplier_id"] == sid
-                   and x["invoice_no"] == no]
+                   and number_key(x["invoice_no"]) == key]
     if not (prior or prior_today):
         return SignalResult("duplicate", False)
     paid = bool(prior)
@@ -158,6 +170,67 @@ def duplicate(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
     msg = text("duplicate_paid" if paid else "duplicate_today", no=no,
                modified=text("duplicate_modified") if modified else "")
     return SignalResult("duplicate", True, 0, msg, {"paid_before": paid, "modified": modified})
+
+
+# A phone number needs a phone word in front of it ("tel", "call", ...) or the +357 / 00357 prefix,
+# so IBANs, amounts, dates and invoice numbers in the same text are never read as phones.
+PHONE_WORD = r"(?:tel(?:ephone)?|phone|call(?:\s+us)?(?:\s+on|\s+at)?|mob(?:ile)?|mobile|τηλ(?:έφωνο)?|whatsapp)"
+PHONE = re.compile(rf"(?:{PHONE_WORD}\W{{0,25}}((?:\+|00)?\d[\d \-().]{{6,18}}\d))|((?:\+|00)357[\d \-]{{8,12}}\d)",
+                   re.IGNORECASE)
+
+
+def phone_digits(phone: str) -> str:
+    """Comparable phone: digits only, Cypriot country code dropped (CY numbers are 8 digits)."""
+    d = re.sub(r"\D", "", phone or "")
+    for cc in ("00357", "357"):
+        if d.startswith(cc) and len(d) - len(cc) == 8:
+            return d[len(cc):]
+    return d
+
+
+def phones_in(text_: str) -> set[str]:
+    out = set()
+    for m in PHONE.finditer(text_ or ""):
+        d = phone_digits(m.group(1) or m.group(2))
+        if 8 <= len(d) <= 15:
+            out.add(d)
+    return out
+
+
+@lru_cache(maxsize=256)
+def _pdf_text(path: str, mtime: float) -> str:
+    with pdfplumber.open(path) as doc:
+        return "\n".join(page.extract_text() or "" for page in doc.pages)
+
+
+def pdf_text(path: Path) -> str:
+    return _pdf_text(str(path), path.stat().st_mtime) if path.exists() else ""
+
+
+def mask_phone(d: str) -> str:
+    return d[-3:]
+
+
+def phone_mismatch(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
+    """The email or the invoice gives a phone number that is not the supplier's reference number (20).
+
+    Targets the "call us to confirm the new details" trick: the fraudster puts their own number next
+    to the new IBAN, and a call to it "confirms" the fraud. Without a reference number there is
+    nothing to compare and the signal stays silent (the action already says: not the email's number)."""
+    sup = ctx.suppliers.get(invoice.get("supplier_id"), {})
+    ref = phone_digits(sup.get("phone") or "")
+    if not ref:
+        return SignalResult("phone_mismatch", False, facts={"skipped": "no reference phone"})
+    mail = ctx.emails.get(invoice.get("email_id") or "", {})
+    found = phones_in(f"{mail.get('subject', '')}\n{mail.get('body', '')}")
+    if invoice.get("pdf"):
+        found |= phones_in(pdf_text(ctx.pdf_path(invoice["pdf"])))
+    other = sorted(found - {ref})
+    if not other:
+        return SignalResult("phone_mismatch", False, facts={"phones": len(found)})
+    return SignalResult("phone_mismatch", True, cfg["signals"]["phone_mismatch"]["weight"],
+                        text("phone_mismatch", phone=mask_phone(other[0])),
+                        {"other_phones": [mask_phone(x) for x in other]})
 
 
 def days_inclusive(first: date, last: date) -> int:
