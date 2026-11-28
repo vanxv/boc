@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import threading
 import uuid
+from contextlib import asynccontextmanager
 from decimal import Decimal
 
 import uvicorn
@@ -20,7 +21,7 @@ from pydantic import BaseModel, Field, field_validator
 from . import iban as ib
 from . import payment
 from . import state as store
-from .apilog import ApiLog
+from .apilog import ApiLog, mask_ibans
 from .clock import Clock, SystemClock
 from .config import make_config
 from .data import Context
@@ -30,6 +31,7 @@ from .remittance import MockRemittance, RemittanceChannel
 from .risk import Decision, assess
 from .settings import Settings, load_settings
 from .sources import load_day
+from .sources.boc_ais import BocError, BocSandboxAIS, make_client
 
 DEFAULT_ORIGIN = "FIXTURE"       # PDF invoices from tools/synthetic_data; Jinius stub invoices say MOCK
 
@@ -51,7 +53,8 @@ PLACEHOLDER_HTML = (
 class AppState:
     """All mutable server state. Every mutation happens under `lock`."""
 
-    def __init__(self, settings: Settings, clock: Clock, channel: RemittanceChannel | None = None) -> None:
+    def __init__(self, settings: Settings, clock: Clock, channel: RemittanceChannel | None = None,
+                 boc: BocSandboxAIS | None = None) -> None:
         self.settings = settings
         self.clock = clock
         self.lock = threading.Lock()
@@ -61,6 +64,10 @@ class AppState:
         self.channel: RemittanceChannel = channel or MockRemittance(
             settings.state_dir, clock, self.apilog, settings.simulate_timeout)
         self.cache: dict[str, Decision] = {}
+        # Bank of Cyprus sandbox: display only, never an input to the decision. Own lock: the calls are slow.
+        self.boc_lock = threading.Lock()
+        self.boc_http = None if boc else make_client()
+        self.boc = boc or BocSandboxAIS(self.boc_http, settings, clock, self.apilog, self.recorder)
         self.ctx: Context
         self.invoices: list[dict]
         self.ctx, self.invoices = load_day(settings.root, self.apilog, clock)
@@ -185,11 +192,39 @@ class SimulateTimeout(BaseModel):
 
 # ---------------------------------------------------------------- app
 
+STATEMENT_ROWS = 50
+CALLBACK_HTML = (
+    "<!doctype html><meta charset=utf-8><title>Jinius Guard</title>"
+    "<body style='font-family:sans-serif;padding:2rem'><h1>Bank consent received</h1>"
+    "<p>Copy the full address of this page from the browser bar and paste it into the "
+    "<code>python -m guard.sources.boc_ais setup</code> console.</p></body>"
+)
+
+
+def statement_payload(res) -> dict:
+    """Display shape of a statement. No recipient IBANs exist in it; any IBAN-like text is masked anyway."""
+    rows = sorted(res.rows, key=lambda r: r["date"] or "", reverse=True)[:STATEMENT_ROWS]
+    return {
+        "origin": res.origin,
+        "used_in_decision": res.used_in_decision,
+        "rows": [{"date": r["date"], "amount": None if r["amount"] is None else money(r["amount"]),
+                  "currency": r["currency"], "reference": mask_ibans(r["reference"] or ""),
+                  "direction": r["direction"], "source": r["source"]} for r in rows],
+    }
+
+
 def create_app(settings: Settings | None = None, clock: Clock | None = None,
-               channel: RemittanceChannel | None = None) -> FastAPI:
+               channel: RemittanceChannel | None = None, boc: BocSandboxAIS | None = None) -> FastAPI:
     settings = settings or load_settings()
-    state = AppState(settings, clock or SystemClock(), channel)
-    app = FastAPI(title="Jinius Guard")
+    state = AppState(settings, clock or SystemClock(), channel, boc)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        yield
+        if state.boc_http is not None:
+            state.boc_http.close()
+
+    app = FastAPI(title="Jinius Guard", lifespan=lifespan)
     app.state.guard = state
 
     app.add_middleware(CORSMiddleware, allow_origins=[settings.cors_origin],
@@ -260,6 +295,19 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
     @app.get("/api/log")
     def get_log() -> list:
         return state.apilog.recent(50)
+
+    @app.get("/api/boc/statement")
+    def boc_statement() -> dict:
+        """Bank of Cyprus sandbox statement (LIVE, else REPLAY, else FIXTURE). Display only."""
+        with state.boc_lock:
+            try:
+                return statement_payload(state.boc.statement())
+            except BocError as exc:
+                raise api_error(502, "boc_error", str(exc)) from exc
+
+    @app.get("/boc/callback", response_class=HTMLResponse, include_in_schema=False)
+    def boc_callback() -> str:
+        return CALLBACK_HTML  # static on purpose: the authorization code is never echoed
 
     @app.post("/api/demo/simulate_timeout")
     def simulate_timeout(req: SimulateTimeout) -> dict:

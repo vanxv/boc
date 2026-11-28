@@ -15,9 +15,14 @@ CAPACITY = 200
 _IBAN = re.compile(r"\b[A-Za-z]{2}\d{2}[A-Za-z0-9]{11,30}\b")
 
 
+def mask_ibans(text: str) -> str:
+    """Replace anything that looks like an IBAN with its masked form."""
+    return _IBAN.sub(lambda m: ib.masked(m.group(0)), text)
+
+
 def clean_path(path: str) -> str:
     """Drop the query string and mask anything that looks like an IBAN."""
-    return _IBAN.sub(lambda m: ib.masked(m.group(0)), path.split("?", 1)[0])
+    return mask_ibans(path.split("?", 1)[0])
 
 
 class ApiLog:
