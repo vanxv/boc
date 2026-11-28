@@ -3,6 +3,7 @@ export type Origin = 'LIVE' | 'REPLAY' | 'MOCK' | 'FIXTURE'
 export type RiskLevel = 'green' | 'yellow' | 'red'
 export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'unknown' | 'cancelled'
 export type BatchStatus = 'submitted' | 'executed' | 'failed' | 'unknown'
+export type PayResponseStatus = 'submitted' | 'unknown' | 'rejected'
 
 export interface Invoice {
   id: string
@@ -30,7 +31,7 @@ export interface Day {
 
 export interface PayResponse {
   batch_id: string | null
-  status: BatchStatus
+  status: PayResponseStatus
   total: number
   recipients: { supplier: string; amount: number }[]
   rejected: { id: string; reason: string }[]

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { api, USE_MOCK } from './api/client'
 import { ApiError } from './api/http'
-import type { PayResponse } from './api/types'
+import type { BatchStatus, PayResponse } from './api/types'
 
 function storageKey() {
   if (!USE_MOCK) return 'pendingPayRequest:server'
@@ -36,10 +36,12 @@ export function tryPaymentMutation<T>(action: () => Promise<T>) {
   })
 }
 
+type PaymentResult = Omit<PayResponse, 'status'> & { status: PayResponse['status'] | BatchStatus }
+
 interface Payment {
   request_id: string
   ids: string[]
-  response?: PayResponse
+  response?: PaymentResult
   // Keep completed or uncertain invoice IDs out of subsequent batches even on a stale day.
   held: string[]
   unknownIds?: string[]
@@ -48,9 +50,12 @@ interface Payment {
 function read(): Payment | null {
   const raw = localStorage.getItem(storageKey())
   if (!raw) return null
-  const saved = JSON.parse(raw)
+  const saved: Payment = JSON.parse(raw)
   if (!saved?.request_id || !Array.isArray(saved.ids) || !Array.isArray(saved.held)) {
     throw new Error('Invalid payment record')
+  }
+  if (saved.response?.status === 'failed' && saved.response.batch_id === null) {
+    return received(saved, { ...saved.response, status: 'rejected' })
   }
   return saved
 }
@@ -59,13 +64,19 @@ function unresolved(payment: Payment | null) {
   return !!payment && (!payment.response || payment.response.status === 'submitted')
 }
 
-function received(payment: Payment, response: PayResponse): Payment {
+function received(payment: Payment, response: PaymentResult): Payment {
   if (!Array.isArray(response.rejected) || !Array.isArray(response.recipients) || !Number.isFinite(response.total)) {
     throw new Error('Incomplete batch response')
   }
   const rejected = new Set(response.rejected.map(item => item.id))
   const accepted = payment.ids.filter(id => !rejected.has(id))
-  if (!response.batch_id && response.status !== 'unknown' && (response.status !== 'failed' || accepted.length)) {
+  if (response.status === 'rejected') {
+    if (response.batch_id !== null || response.total !== 0 || response.recipients.length || accepted.length) {
+      throw new Error('Inconsistent payment rejection')
+    }
+    return { ...payment, response }
+  }
+  if (!response.batch_id && response.status !== 'unknown') {
     throw new Error('Incomplete batch response')
   }
   const held = response.status === 'submitted' ? payment.held : [...new Set([...payment.held, ...accepted])]

@@ -15,6 +15,10 @@ interface MockSession {
   simulateTimeout?: boolean
 }
 
+type LegacyMockSession = Omit<MockSession, 'requests'> & {
+  requests: [string, PayResponse | (Omit<PayResponse, 'status'> & { status: 'failed' })][]
+}
+
 // Prepared decisions for the review cases in the demo fixture.
 const confirmedResults: Record<string, Pick<Invoice, 'risk_level' | 'score' | 'line'> | undefined> = {
   'PDF-3': { risk_level: 'green', score: 0, line: 'Supplier confirmed the new bank details by phone.' },
@@ -31,7 +35,13 @@ async function freshSession(): Promise<MockSession> {
 async function loadSession(): Promise<MockSession> {
   const saved = sessionStorage.getItem(sessionKey)
   if (!saved) return freshSession()
-  const state: MockSession = JSON.parse(saved)
+  const previous: LegacyMockSession = JSON.parse(saved)
+  const state: MockSession = {
+    ...previous,
+    requests: previous.requests.map(([id, response]) => [
+      id, response.status === 'failed' ? { ...response, status: 'rejected' } : response,
+    ]),
+  }
   for (const invoice of state.day.invoices) {
     // Upgrade confirmations saved by the original scaffold within this tab.
     if (invoice.risk_level === 'green' && invoice.line === 'Supplier details confirmed by phone') {
@@ -87,9 +97,9 @@ function findInvoice(state: MockSession, id: string) {
 
 function rejectionReason(invoice: Invoice | undefined) {
   if (!invoice) return 'unknown_invoice'
-  if (invoice.channel === 'email_pdf') return 'channel_email_pdf_pay_in_1bank'
   if (invoice.payment_status !== 'unpaid') return `payment_status_${invoice.payment_status}`
   if (invoice.risk_level !== 'green') return `risk_${invoice.risk_level}`
+  if (invoice.channel === 'email_pdf') return 'channel_email_pdf_pay_in_1bank'
 }
 
 export const mockApi: GuardApi = {
@@ -158,16 +168,23 @@ export const mockApi: GuardApi = {
 
     const batchId = accepted.length ? crypto.randomUUID() : null
     const simulateUnknown = timeoutSimulationEnabled(state)
-    const status = !batchId ? 'failed' : simulateUnknown ? 'unknown' : 'submitted'
+    const status = simulateUnknown ? 'unknown' : 'submitted'
+    const recipients = new Map<string, number>()
+    let total = 0
+    for (const { supplier, amount } of accepted) {
+      const cents = Math.round(amount * 100)
+      total += cents
+      recipients.set(supplier, (recipients.get(supplier) ?? 0) + cents)
+    }
     const response: PayResponse = {
       batch_id: batchId,
-      status,
-      total: accepted.reduce((cents, { amount }) => cents + Math.round(amount * 100), 0) / 100,
-      recipients: accepted.map(({ supplier, amount }) => ({ supplier, amount })),
+      status: batchId ? status : 'rejected',
+      channel_origin: 'MOCK',
+      total: total / 100,
+      recipients: [...recipients].map(([supplier, cents]) => ({ supplier, amount: cents / 100 })),
       rejected,
     }
     if (batchId) {
-      response.channel_origin = 'MOCK'
       state.batches.push([batchId, {
         ids: accepted.map(({ id }) => id),
         settlesAt: Date.now() + 2_000,

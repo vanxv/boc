@@ -9,6 +9,7 @@ const statuses = {
   executed: 'Executed.',
   failed: 'Payment failed.',
   unknown: 'Payment outcome unknown — check in 1bank before retrying.',
+  rejected: 'No invoices accepted',
 }
 const reasons: Record<string, string> = {
   channel_email_pdf_pay_in_1bank: 'Email PDF invoices must be paid manually in 1bank.',
@@ -39,9 +40,11 @@ export function BatchPayment({ invoices, batch, disabled }: {
       {batch.pollError && <p>Unable to verify payment status. Checking again automatically.</p>}
       {batch.retry && <Button variant="outline" disabled={disabled || batch.sending} onClick={() => void submit(payment.ids, true)}>Send again</Button>}
       {response && <>
-        <p>Total <strong>{eur.format(response.total)}</strong></p>
-        <ul>{response.recipients.map((item, index) => <li key={index}>{item.supplier} · {eur.format(item.amount)}</li>)}</ul>
-        {response.channel_origin === 'MOCK' && <p className="font-medium">Payment execution simulated</p>}
+        {response.status !== 'rejected' && <>
+          <p>Total <strong>{eur.format(response.total)}</strong></p>
+          <ul>{response.recipients.map((item, index) => <li key={index}>{item.supplier} · {eur.format(item.amount)}</li>)}</ul>
+          {response.channel_origin === 'MOCK' && <p className="font-medium">Payment execution simulated</p>}
+        </>}
         {!!response.rejected.length && <><h3 className="font-semibold">Not included</h3><ul>{response.rejected.map(item =>
           <li key={item.id}>{invoices.find(i => i.id === item.id)?.invoice_no ?? item.id} · {reasons[item.reason] ?? 'The server declined this invoice.'}</li>)}</ul></>}
       </>}
