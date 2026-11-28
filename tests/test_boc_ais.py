@@ -1,5 +1,6 @@
 """BoC sandbox AIS on httpx.MockTransport: no network. Responses are shaped like the bank docs."""
 import json
+import os
 import stat
 from urllib.parse import parse_qs, urlparse
 
@@ -94,7 +95,8 @@ def test_full_flow_and_headers(env):
     printed = run_setup(env)
     assert any("Done" in x for x in printed)
     path = settings.state_dir / "boc_session.json"
-    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    if os.name == "posix":                         # POSIX permission bits do not exist on Windows
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     sub_calls = [c for c in bank.calls if c.url.path.endswith("/subscriptions/sub-1")]
     assert [c.method for c in sub_calls] == ["GET", "PATCH"]
     create = next(c for c in bank.calls if c.url.path.endswith("/subscriptions") and c.method == "POST")

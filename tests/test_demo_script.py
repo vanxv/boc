@@ -1,22 +1,37 @@
 """scripts/demo.sh: fails clearly and early. No server is started."""
 import os
+import shutil
 import socket
 import subprocess
+
+import pytest
 
 from guard.settings import ROOT
 
 SCRIPT = ROOT / "scripts" / "demo.sh"
 
 
+BASH = shutil.which("bash")
+# On Windows the .sh cannot be executed directly (WinError 193) and bash may be missing (or be the WSL stub).
+needs_bash = pytest.mark.skipif(BASH is None, reason="bash not available on PATH")
+
+
 def run(env):
-    return subprocess.run([str(SCRIPT)], env={**os.environ, **env}, capture_output=True, text=True, timeout=60)
+    cmd = [str(SCRIPT)] if os.name == "posix" else [BASH, SCRIPT.as_posix()]
+    return subprocess.run(cmd, env={**os.environ, **env}, capture_output=True, text=True, timeout=60)
 
 
-def test_script_is_executable_and_syntactically_valid():
+@pytest.mark.skipif(os.name != "posix", reason="executable bit is a POSIX concept")
+def test_script_is_executable():
     assert os.access(SCRIPT, os.X_OK)
-    assert subprocess.run(["bash", "-n", str(SCRIPT)]).returncode == 0
 
 
+@needs_bash
+def test_script_is_syntactically_valid():
+    assert subprocess.run([BASH, "-n", SCRIPT.as_posix()]).returncode == 0
+
+
+@needs_bash
 def test_busy_port_is_a_clear_error_and_state_is_untouched(tmp_path):
     marker = ROOT / "data" / "state" / "_test_marker.json"
     marker.parent.mkdir(parents=True, exist_ok=True)
@@ -32,6 +47,7 @@ def test_busy_port_is_a_clear_error_and_state_is_untouched(tmp_path):
         marker.unlink(missing_ok=True)
 
 
+@needs_bash
 def test_missing_frontend_is_a_clear_error():
     if (ROOT / "web" / "package.json").exists():
         return
