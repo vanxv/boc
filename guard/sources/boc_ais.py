@@ -206,7 +206,7 @@ class BocSandboxAIS:
     def create_subscription(self) -> str:
         body = {"accounts": {"transactionHistory": True, "balance": True, "details": True,
                              "checkFundsAvailability": True},
-                "payments": {"limit": 1000, "currency": "EUR", "amount": 1000}}
+                "payments": {"limit": 99999999, "currency": "EUR", "amount": 999999999}}  # values from the bank docs
         resp = self._send("POST", "/v1/subscriptions", "/v1/subscriptions",
                           headers=self._headers(self.app_token()), json_body=body)
         if resp.status_code == 401:
@@ -229,7 +229,6 @@ class BocSandboxAIS:
 
     def exchange_code(self, code: str) -> None:
         tok = self._token_request({"grant_type": "authorization_code", "code": code,
-                                   "redirect_uri": self.cfg.boc_redirect_uri,
                                    "scope": self.cfg.boc_scope_user}, "/oauth2/token")
         session = self.load_session()
         session["user"] = tok
@@ -240,9 +239,10 @@ class BocSandboxAIS:
         sid = session["subscription_id"]
         path = f"/v1/subscriptions/{sid}"
         tpl = "/v1/subscriptions/{subscriptionId}"
-        got = self._send("GET", tpl, path, headers=self._headers(self.app_token()))
+        # Per the bank docs, GET and PATCH subscription use the SECOND (user) token, not the app token.
+        got = self._send("GET", tpl, path, headers=self._headers(self.user_token()))
         if got.status_code == 401:
-            got = self._send("GET", tpl, path, headers=self._headers(self.app_token(force=True)))
+            got = self._send("GET", tpl, path, headers=self._headers(self.user_token(force=True)))
         if got.status_code != 200:
             raise self._fail(got, "get subscription")
         cur = got.json()
@@ -252,7 +252,7 @@ class BocSandboxAIS:
         patch = {"subscriptionId": sid, "status": "INPROGRESS", "description": cur.get("description", ""),
                  "selectedAccounts": selected, "accounts": cur.get("accounts"), "payments": cur.get("payments"),
                  "expirationDate": cur.get("expirationDate")}
-        done = self._send("PATCH", tpl, path, headers=self._headers(self.app_token()), json_body=patch)
+        done = self._send("PATCH", tpl, path, headers=self._headers(self.user_token()), json_body=patch)
         if done.status_code not in (200, 201) or done.json().get("status") != "ACTV":
             raise self._fail(done, "activate subscription (expected status ACTV)")
 

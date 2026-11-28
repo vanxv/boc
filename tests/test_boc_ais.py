@@ -95,6 +95,11 @@ def test_full_flow_and_headers(env):
     assert any("Done" in x for x in printed)
     path = settings.state_dir / "boc_session.json"
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    sub_calls = [c for c in bank.calls if c.url.path.endswith("/subscriptions/sub-1")]
+    assert [c.method for c in sub_calls] == ["GET", "PATCH"]
+    create = next(c for c in bank.calls if c.url.path.endswith("/subscriptions") and c.method == "POST")
+    assert {c.headers["authorization"] for c in sub_calls} != {create.headers["authorization"]}  # user token, not app token
+    assert all(b"redirect_uri" not in c.content for c in bank.calls if c.url.path.endswith("/token"))
     assert boc.accounts().origin == "LIVE"
     st = boc.statement()
     assert st.origin == "LIVE" and st.used_in_decision is False
