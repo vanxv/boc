@@ -14,7 +14,8 @@
       "iban": "LT693999000000410099",
       "pdf": "data/pdfs/S-KYR_INV-K-0471_forged.pdf",
       "email_id": "E-1",
-      "channel": "email_pdf"
+      "channel": "email_pdf",
+      "in_jinius": false
     },
     {
       "id": "PDF-2",
@@ -29,7 +30,8 @@
       "iban": "CY93002001000000357000410005",
       "pdf": "data/pdfs/S-LIM_LBS-2026-324_genuine.pdf",
       "email_id": "E-2",
-      "channel": "email_pdf"
+      "channel": "email_pdf",
+      "in_jinius": false
     },
     {
       "id": "PDF-3",
@@ -44,7 +46,8 @@
       "iban": "CY97005001000000088000410002",
       "pdf": "data/pdfs/S-TRO_TSW-914_genuine.pdf",
       "email_id": "E-3",
-      "channel": "email_pdf"
+      "channel": "email_pdf",
+      "in_jinius": false
     },
     {
       "id": "PDF-4",
@@ -59,7 +62,8 @@
       "iban": "CY70005001000000088000410003",
       "pdf": "data/pdfs/S-MES_MDG_1514_genuine.pdf",
       "email_id": "E-4",
-      "channel": "email_pdf"
+      "channel": "email_pdf",
+      "in_jinius": false
     },
     {
       "id": "PDF-5",
@@ -74,7 +78,8 @@
       "iban": "CY66002001000000357000410006",
       "pdf": "data/pdfs/S-PAF_PP-0001_genuine.pdf",
       "email_id": "E-5",
-      "channel": "email_pdf"
+      "channel": "email_pdf",
+      "in_jinius": false
     },
     {
       "id": "JIN-6",
@@ -89,7 +94,8 @@
       "iban": "CY39002001000000357000410007",
       "pdf": null,
       "email_id": null,
-      "channel": "jinius"
+      "channel": "jinius",
+      "in_jinius": true
     },
     {
       "id": "JIN-7",
@@ -104,7 +110,88 @@
       "iban": "CY12002001000000357000410008",
       "pdf": null,
       "email_id": null,
-      "channel": "jinius"
+      "channel": "jinius",
+      "in_jinius": true
+    },
+    {
+      "id": "PDF-8",
+      "case": "red_duplicate",
+      "client_id": "C-001",
+      "supplier_id": "S-LIM",
+      "supplier_name": "Limassol Bakery Supplies Ltd",
+      "invoice_no": "LBS/2026/324",
+      "date": "2026-11-25",
+      "amount": 418.0,
+      "currency": "EUR",
+      "iban": "CY93002001000000357000410005",
+      "pdf": "data/pdfs/S-LIM_LBS-2026-324_duplicate.pdf",
+      "email_id": "E-6",
+      "channel": "email_pdf",
+      "in_jinius": false
+    },
+    {
+      "id": "PDF-9",
+      "case": "green_pdf_seafood",
+      "client_id": "C-001",
+      "supplier_id": "S-ANS",
+      "supplier_name": "Ayia Napa Seafood Ltd",
+      "invoice_no": "ANS-115",
+      "date": "2026-11-24",
+      "amount": 292.0,
+      "currency": "EUR",
+      "iban": "CY82002001000000357000410009",
+      "pdf": "data/pdfs/S-ANS_ANS-115_genuine.pdf",
+      "email_id": "E-7",
+      "channel": "email_pdf",
+      "in_jinius": false
+    },
+    {
+      "id": "PDF-10",
+      "case": "green_pdf_linen",
+      "client_id": "C-001",
+      "supplier_id": "S-KLS",
+      "supplier_name": "Kyrenia Linen Supplies Ltd",
+      "invoice_no": "KLS-215",
+      "date": "2026-11-25",
+      "amount": 236.0,
+      "currency": "EUR",
+      "iban": "CY55002001000000357000410010",
+      "pdf": "data/pdfs/S-KLS_KLS-215_genuine.pdf",
+      "email_id": "E-8",
+      "channel": "email_pdf",
+      "in_jinius": false
+    },
+    {
+      "id": "JIN-11",
+      "case": "green_jinius_produce",
+      "client_id": "C-001",
+      "supplier_id": "S-LGP",
+      "supplier_name": "Limni Greenhouse Produce Ltd",
+      "invoice_no": "LGP-315",
+      "date": "2026-11-25",
+      "amount": 346.0,
+      "currency": "EUR",
+      "iban": "CY28002001000000357000410011",
+      "pdf": null,
+      "email_id": null,
+      "channel": "jinius",
+      "in_jinius": true
+    },
+    {
+      "id": "JIN-12",
+      "case": "green_jinius_paper",
+      "client_id": "C-001",
+      "supplier_id": "S-PPG",
+      "supplier_name": "Polis Paper Goods Ltd",
+      "invoice_no": "PPG-415",
+      "date": "2026-11-26",
+      "amount": 172.0,
+      "currency": "EUR",
+      "iban": "CY98002001000000357000410012",
+      "pdf": null,
+      "email_id": null,
+      "channel": "jinius",
+      "in_jinius": true
     }
   ]
 }

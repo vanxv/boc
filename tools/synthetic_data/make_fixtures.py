@@ -62,6 +62,10 @@ IBAN = {
     "fraud_lt": make_iban("LT", "39990" + "00000410099"),  # счёт мошенника
     "coffee_boc": cy_iban(BOC, "357000410007"),   # поставщик в Jinius
     "cleaning_boc": cy_iban(BOC, "357000410008"),  # поставщик в Jinius
+    "seafood_boc": cy_iban(BOC, "357000410009"),
+    "linen_boc": cy_iban(BOC, "357000410010"),
+    "produce_boc": cy_iban(BOC, "357000410011"),   # поставщик в Jinius
+    "paper_boc": cy_iban(BOC, "357000410012"),     # поставщик в Jinius
 }
 
 
@@ -94,6 +98,18 @@ SUPPLIERS = [
     {"id": "S-PAF", "name": "Paphos Packaging Ltd", "phone": None,
      "phone_source": None, "in_jinius": False, "confirmed_ibans": [],
      "template": {"body_font": "Helvetica", "producer": "PackSoft 7", "creator": "PackSoft"}},
+    {"id": "S-ANS", "name": "Ayia Napa Seafood Ltd", "phone": "+357 23 000 111",
+     "phone_source": "Jinius", "in_jinius": False, "confirmed_ibans": [IBAN["seafood_boc"]],
+     "template": {"body_font": "Helvetica", "producer": "SeaBooks 2.0", "creator": "SeaBooks"}},
+    {"id": "S-KLS", "name": "Kyrenia Linen Supplies Ltd", "phone": "+357 22 000 112",
+     "phone_source": "Jinius", "in_jinius": False, "confirmed_ibans": [IBAN["linen_boc"]],
+     "template": {"body_font": "Times-Roman", "producer": "Linen Billing 3.1", "creator": "Linen Billing"}},
+    {"id": "S-LGP", "name": "Limni Greenhouse Produce Ltd", "phone": "+357 26 000 113",
+     "phone_source": "Jinius", "in_jinius": True, "confirmed_ibans": [IBAN["produce_boc"]],
+     "template": {"body_font": "Helvetica", "producer": "Jinius", "creator": "Jinius"}},
+    {"id": "S-PPG", "name": "Polis Paper Goods Ltd", "phone": "+357 26 000 114",
+     "phone_source": "Jinius", "in_jinius": True, "confirmed_ibans": [IBAN["paper_boc"]],
+     "template": {"body_font": "Helvetica", "producer": "Jinius", "creator": "Jinius"}},
 ]
 SUP = {s["id"]: s for s in SUPPLIERS}
 
@@ -115,6 +131,11 @@ def history() -> list[dict]:
             rows.append(_pay(d, "S-TRO", IBAN["troodos_boc"], 286 + i * 3, f"TSW-{900 + i}"))
             ib = IBAN["mesaoria_boc"] if (i // 2) % 2 == 0 else IBAN["mesaoria_hellenic"]
             rows.append(_pay(d, "S-MES", ib, 640 + i * 11.5, f"MDG {1500 + i}"))
+        if i % 3 == 0:  # suppliers added for the 12-invoice day: 5 payments each, so none is "new"
+            rows.append(_pay(d, "S-ANS", IBAN["seafood_boc"], 262 + i * 2, f"ANS-{100 + i}"))
+            rows.append(_pay(d, "S-KLS", IBAN["linen_boc"], 188 + i * 3, f"KLS-{200 + i}"))
+            rows.append(_pay(d, "S-LGP", IBAN["produce_boc"], 322 + i * 2, f"LGP-{300 + i}"))
+            rows.append(_pay(d, "S-PPG", IBAN["paper_boc"], 156 + i * 2, f"PPG-{400 + i}"))
     return rows
 
 
@@ -257,6 +278,15 @@ def invoices() -> tuple[list[dict], list[dict], list[dict]]:
         ("yellow_new_supplier", "S-PAF", "PP-0001", "2026-11-24", [("Cardboard boxes x 500", 365.0)],
          IBAN["paphos_boc"], "Bank of Cyprus", "E-5"),
     ]
+    today_extra = [
+        # Second arrival of LBS/2026/324 from the same supplier (red: duplicate).
+        ("red_duplicate", "S-LIM", "LBS/2026/324", "2026-11-25", [("Flour 25kg x 12", 418.0)],
+         IBAN["limassol_boc"], "Bank of Cyprus", "E-6"),
+        ("green_pdf_seafood", "S-ANS", "ANS-115", "2026-11-24", [("Fresh sea bass 20kg", 292.0)],
+         IBAN["seafood_boc"], "Bank of Cyprus", "E-7"),
+        ("green_pdf_linen", "S-KLS", "KLS-215", "2026-11-25", [("Table linen set x 14", 236.0)],
+         IBAN["linen_boc"], "Bank of Cyprus", "E-8"),
+    ]
     emails = [
         {"id": "E-1", "from": "accounts@kyriakou-fresh-dairy.example", "subject": "URGENT: new bank details",
          "body": "Dear customer, our bank account has changed. Please settle invoice INV-K-0471 today to the new account in the attached invoice. Urgent, thank you."},
@@ -268,15 +298,21 @@ def invoices() -> tuple[list[dict], list[dict], list[dict]]:
          "body": "Invoice attached, payment terms as usual."},
         {"id": "E-5", "from": "hello@paphos-packaging.example", "subject": "First order invoice",
          "body": "Thank you for your first order. Invoice PP-0001 attached."},
+        {"id": "E-6", "from": "billing@limassol-bakery.example", "subject": "Invoice LBS/2026/324 (resend)",
+         "body": "Resending our invoice in case the first email did not arrive."},
+        {"id": "E-7", "from": "office@ayianapa-seafood.example", "subject": "Invoice ANS-115",
+         "body": "Invoice for this week's delivery is attached."},
+        {"id": "E-8", "from": "billing@kyrenia-linen.example", "subject": "Invoice KLS-215",
+         "body": "Please find the invoice attached, payment terms as usual."},
     ]
-    return previous, today, emails
+    return previous, today, today_extra, emails
 
 
 def main() -> None:
     for d in (FIX, MOCK, PDFS):
         d.mkdir(parents=True, exist_ok=True)
 
-    previous, today, emails = invoices()
+    previous, today, today_extra, emails = invoices()
 
     prev_rows = []
     for sid, no, d, lines, iban, bank in previous:
@@ -287,11 +323,13 @@ def main() -> None:
         prev_rows.append({"supplier_id": sid, "invoice_no": no, "pdf": str(path.relative_to(ROOT))})
 
     rows = []
-    for case, sid, no, d, lines, iban, bank, email in today:
+
+    def add_pdf(entry) -> None:
+        case, sid, no, d, lines, iban, bank, email = entry
         sup = SUP[sid]
         inv = {"invoice_no": no, "date": d, "lines": lines, "amount": round(sum(a for _, a in lines), 2)}
         base = f"{sid}_{no.replace('/', '-').replace(' ', '_')}"
-        genuine = PDFS / f"{base}_genuine.pdf"
+        genuine = PDFS / f"{base}_{'duplicate' if case == 'red_duplicate' else 'genuine'}.pdf"
         save_genuine(genuine, draw_invoice(sup, inv, iban, bank), sup, datetime.fromisoformat(d + "T10:15:00"))
         pdf, shown_iban = genuine, iban
         if case == "red_forgery":
@@ -301,17 +339,28 @@ def main() -> None:
         rows.append({"id": f"PDF-{len(rows) + 1}", "case": case, "client_id": CLIENT["id"],
                      "supplier_id": sid, "supplier_name": sup["name"], "invoice_no": no, "date": d,
                      "amount": inv["amount"], "currency": "EUR", "iban": shown_iban,
-                     "pdf": str(pdf.relative_to(ROOT)), "email_id": email, "channel": "email_pdf"})
+                     "pdf": str(pdf.relative_to(ROOT)), "email_id": email, "channel": "email_pdf",
+                     "in_jinius": False})
 
-    # Счета из Jinius: без PDF, пришли по API платформы. Пока лежат здесь; источник
-    # JiniusStubSource (промпт 4) перенесёт их в jinius_invoices.json.
-    for case, sid, no, d, amount in [("green_jinius_coffee", "S-NCR", "NCR-715", "2026-11-24", 548.0),
-                                     ("green_jinius_cleaning", "S-LCS", "LCS-314", "2026-11-25", 214.0)]:
+    # Invoices from Jinius: no PDF, delivered through the platform API. They stay here until the
+    # JiniusStubSource (prompt 4) moves them into jinius_invoices.json.
+    def add_jinius(case, sid, no, d, amount) -> None:
         sup = SUP[sid]
         rows.append({"id": f"JIN-{len(rows) + 1}", "case": case, "client_id": CLIENT["id"],
                      "supplier_id": sid, "supplier_name": sup["name"], "invoice_no": no, "date": d,
                      "amount": amount, "currency": "EUR", "iban": sup["confirmed_ibans"][0],
-                     "pdf": None, "email_id": None, "channel": "jinius"})
+                     "pdf": None, "email_id": None, "channel": "jinius", "in_jinius": True})
+
+    # Order matters: ids of the first seven invoices stay stable, and the duplicate must come after
+    # the original it repeats.
+    for entry in today:
+        add_pdf(entry)
+    add_jinius("green_jinius_coffee", "S-NCR", "NCR-715", "2026-11-24", 548.0)
+    add_jinius("green_jinius_cleaning", "S-LCS", "LCS-314", "2026-11-25", 214.0)
+    for entry in today_extra:
+        add_pdf(entry)
+    add_jinius("green_jinius_produce", "S-LGP", "LGP-315", "2026-11-25", 346.0)
+    add_jinius("green_jinius_paper", "S-PPG", "PPG-415", "2026-11-26", 172.0)
 
     _dump(FIX / "suppliers.json", {"client": CLIENT, "suppliers": SUPPLIERS, "previous_invoices": prev_rows})
     _dump(FIX / "payments_history.json", history())

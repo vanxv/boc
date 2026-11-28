@@ -303,3 +303,12 @@ def test_pay_retry_with_same_request_id_makes_no_second_batch(day):
     again = pm.pay([j["id"]], ctx, ledger, request_id="req-1")
     assert again == first and len(ledger.batches) == 1      # повтор не создаёт второй пакет
     assert pm.lookup_request("req-unknown", ledger) is None  # запрос до сервера не дошёл
+
+
+# ---------- the 12-invoice day ----------
+
+def test_day_is_eight_green_two_yellow_two_red(day):
+    ctx, inv = day
+    levels = [assess(x, ctx).level for x in ctx.today]
+    assert len(levels) == 12
+    assert (levels.count("green"), levels.count("yellow"), levels.count("red")) == (8, 2, 2)
