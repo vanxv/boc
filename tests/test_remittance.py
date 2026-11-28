@@ -325,13 +325,97 @@ def test_reset_forgets_batches_and_files(client, tmp_path, ids):
     assert pay(client, ids["coffee"])["status"] == "submitted"        # flag restored, invoice unpaid again
 
 
-def test_live_channel_is_not_available(day):
-    ctx, cases = day
-    live = LiveRemittance()
-    f = rf.build([cases["green_jinius_coffee"]], ctx, "B-1", NOW)
-    for call in (lambda: live.submit(f), lambda: live.status("p-1"), live.reset):
-        with pytest.raises(NotImplementedError, match="no Jinius API access yet"):
-            call()
+# ---------------------------------------------------------------- live Jinius Remittance (HTTP double)
+
+class FakeRemittanceApi:
+    """Jinius Integrations API double for /oauth/token and the Remittance endpoints."""
+
+    def __init__(self, submit_status=202, payments=None):
+        self.calls, self.files, self.submit_status = [], [], submit_status
+        self.payments = payments or {}           # paymentReference -> status once Submitted
+        self.remittance = "Processing"
+
+    def __call__(self, req):
+        import httpx
+        path = req.url.path
+        self.calls.append((req.method, path, dict(req.url.params)))
+        if path == "/oauth/token":
+            return httpx.Response(200, json={"access_token": "tok", "expires_in": 3600})
+        if path == "/v3/remittances" and req.method == "POST":
+            self.files.append(req.content)
+            if self.submit_status != 202:
+                return httpx.Response(self.submit_status, json={"StatusCode": "FailedPrecondition", "Detail":
+                                      "OneBank payments deactivated. Please configure or re-authorize your OneBank payment settings"})
+            return httpx.Response(202, json={"processingStatusId": "11111111-2222-3333-4444-555555555555"})
+        if path == "/v3/remittances/11111111-2222-3333-4444-555555555555":
+            return httpx.Response(200, json={"batchNo": "B-X", "remittanceStatus": self.remittance,
+                                             "remittancePaymentsProgress": {"allRemittancePaymentsStatus": "Pending"},
+                                             "validationErrors": []})
+        if path.startswith("/v3/remittances/") and req.method == "GET" and "sent" not in path:
+            return httpx.Response(404, json={"StatusCode": "NotFound", "Detail": "no such processing id"})
+        if path == "/v3/remittances/sent/payments":
+            assert req.url.params["batchNo"] == "B-X"
+            return httpx.Response(200, json={"pageResponse": {"currentPage": 1, "totalPages": 1, "totalItems": 1},
+                                             "payments": [{"paymentReferenceId": r, "status": st}
+                                                          for r, st in self.payments.items()]})
+        return httpx.Response(404, json={})
+
+
+def live_app(tmp_path, clock, api):
+    import httpx
+    from guard.sources.jinius import JiniusClient
+    settings = Settings(state_dir=tmp_path, jinius_client_id="cid", jinius_client_secret="sec",
+                        jinius_api_base="https://jinius.test", remittance_channel="live")
+    app = create_app(settings, clock)
+    state = app.state.guard
+    client = JiniusClient(settings, httpx.Client(transport=httpx.MockTransport(api)), clock, state.apilog)
+    state.channel = rm.LiveRemittance(client)
+    return TestClient(app), state
+
+
+def test_live_channel_uploads_the_file_and_follows_jinius(day, clock, tmp_path, ids):
+    api = FakeRemittanceApi()
+    c, state = live_app(tmp_path, clock, api)
+    body = pay(c, ids["coffee"])
+    assert body["status"] == "submitted" and body["channel_origin"] == "LIVE"
+    assert b'name="file"' in api.files[0] and b'"remittanceAdviceId"' in api.files[0]
+    assert b"RemittanceExecutionMethod" in api.files[0]
+    assert batch(c, body["batch_id"]) == {"status": "submitted", "jinius_status": "Processing"}
+    ref = next(iter(state.ledger.batches[body["batch_id"]]["refs"]))
+    api.remittance, api.payments = "Submitted", {ref: "PendingApproval"}
+    assert batch(c, body["batch_id"])["jinius_status"] == "PendingApproval"
+    api.payments = {ref: "Paid"}
+    assert batch(c, body["batch_id"]) == {"status": "executed", "jinius_status": "Paid"}
+    assert status_of(c, ids["coffee"]) == "paid"
+    feed = [(e["method"], e["path"], e["origin"]) for e in c.get("/api/log").json() if e["path"].startswith("/v3/remit")]
+    assert ("POST", "/v3/remittances", "LIVE") in feed and ("GET", "/v3/remittances/{processingId}", "LIVE") in feed
+    assert all("11111111" not in p for _, p, _ in feed)          # ids stay out of the feed
+
+
+def test_live_refusal_fails_the_batch_and_says_why(day, clock, tmp_path, ids):
+    c, _ = live_app(tmp_path, clock, FakeRemittanceApi(submit_status=400))
+    body = pay(c, ids["coffee"])
+    view = batch(c, body["batch_id"])
+    assert view["status"] == "failed" and view["jinius_status"] == "ValidationFailed"
+    assert "OneBank payments deactivated" in view["jinius_errors"][0]
+    assert status_of(c, ids["coffee"]) == "unpaid"            # nothing was initiated: payable again
+
+
+def test_live_unknown_processing_id_is_unknown(day, clock, tmp_path, ids):
+    api = FakeRemittanceApi()
+    c, state = live_app(tmp_path, clock, api)
+    bid = pay(c, ids["coffee"])["batch_id"]
+    state.ledger.batches[bid]["processing_id"] = "99999999-0000-0000-0000-000000000000"
+    assert batch(c, bid)["status"] == "unknown"
+
+
+def test_live_channel_is_chosen_by_the_setting(day, clock, tmp_path):
+    from guard.server import make_channel
+    from guard.apilog import ApiLog
+    live = make_channel(Settings(state_dir=tmp_path, jinius_client_id="c", jinius_client_secret="s",
+                                 remittance_channel="live"), clock, ApiLog(clock))
+    assert isinstance(live, rm.LiveRemittance)
+    assert isinstance(make_channel(Settings(state_dir=tmp_path), clock, ApiLog(clock)), rm.MockRemittance)
 
 
 def test_file_times_and_execution_date_are_nicosia_local(day):

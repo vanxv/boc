@@ -40,6 +40,8 @@ class Settings:
     jinius_api_base: str = "https://api.integration.platform.cy"
     jinius_page_size: int = 50
     remittance_format: str = "json"         # Jinius remittance advice file: "json" or "xml" (pain.001.001.03)
+    remittance_channel: str = "mock"        # JINIUS_REMITTANCE: "mock" (simulated) or "live" (Jinius Remittance)
+    jinius_debtor_account: str = ""         # BoC account Jinius pays from (digits); empty -> the fixture client's
 
 
 def load_settings(env_file: Path | None = None) -> Settings:
@@ -68,7 +70,9 @@ def load_settings(env_file: Path | None = None) -> Settings:
         jinius_api_base=get("JINIUS_API_BASE", "https://api.integration.platform.cy").rstrip("/"),
         jinius_page_size=int(get("JINIUS_PAGE_SIZE", "50")),
         remittance_format=_choice(get("JINIUS_REMITTANCE_FORMAT", "json").lower(), ("json", "xml"),
-                                  "JINIUS_REMITTANCE_FORMAT"))
+                                  "JINIUS_REMITTANCE_FORMAT"),
+        remittance_channel=_choice(get("JINIUS_REMITTANCE", "mock").lower(), ("mock", "live"), "JINIUS_REMITTANCE"),
+        jinius_debtor_account=get("JINIUS_DEBTOR_ACCOUNT"))
 
 
 def _choice(value: str, allowed: tuple[str, ...], name: str) -> str:

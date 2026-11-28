@@ -229,7 +229,8 @@ def apply_status(batch_id: str, st: rm.ChannelStatus, ctx: Context, ledger: Ledg
     """
     b = ledger.batches[batch_id]
     before = (b["status"], b.get("jinius"))
-    b["jinius"] = {"remittance": st.remittance, "all_payments": st.all_payments, "stage": jinius_stage(st)}
+    b["jinius"] = {"remittance": st.remittance, "all_payments": st.all_payments, "stage": jinius_stage(st),
+                   "errors": [e[:200] for e in st.errors[:3]]}
     if st.remittance in (rm.SUBMITTED, rm.FAILED, rm.VALIDATION_FAILED):
         b["acknowledged"] = True
     by_id = {x["id"]: x for x in ctx.today}

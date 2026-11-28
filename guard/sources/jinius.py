@@ -214,16 +214,25 @@ class JiniusClient:
         self._token = _Token(body["access_token"], self.clock.now() + timedelta(seconds=ttl))
         return self._token.value
 
-    def get(self, template: str, params: dict | None = None) -> dict:
+    def get(self, template: str, params: dict | None = None, path: str | None = None) -> dict:
+        """GET {base}{path or template}. `template` is what the feed shows (ids stay out of it)."""
+        return self._call("GET", template, path, params=params)
+
+    def post_file(self, template: str, name: str, content: str, media_type: str, fields: dict | None = None) -> dict:
+        """multipart/form-data upload, as the Remittance endpoints take the advice file."""
+        return self._call("POST", template, None, files={"file": (name, content.encode("utf-8"), media_type)},
+                          data=fields or {})
+
+    def _call(self, method: str, template: str, path: str | None, **kw) -> dict:
         for attempt in (0, 1):
-            resp = self._send("GET", template, self.cfg.jinius_api_base + template, params=params,
+            resp = self._send(method, template, self.cfg.jinius_api_base + (path or template),
                               headers={"Authorization": f"Bearer {self.token(force=attempt == 1)}",
-                                       "Accept": "application/json"})
+                                       "Accept": "application/json"}, **kw)
             if resp.status_code != 401:
                 break
         if resp.status_code >= 500 or resp.status_code == 401:
             raise ConnectionError(f"Jinius {template}: HTTP {resp.status_code}")
-        if resp.status_code != 200:
+        if resp.status_code not in (200, 201, 202):
             # error body is {"StatusCode": ..., "Detail": ...}; Detail never holds our secrets
             detail = ""
             try:
@@ -268,3 +277,39 @@ class JiniusLiveSource:
         if not invoices and self.settings.mode == "demo":
             raise EmptyInDemo(f"the Jinius environment has no payable invoices ({len(docs)} documents)")
         return invoices
+
+
+# ---------------------------------------------------------------- CLI
+
+def validate_cli(kind: str = "json") -> int:
+    """Ask Jinius to validate today's remittance file (POST /v3/remittances/filevalidation).
+    Initiates no payment. Usage: python -m guard.sources.jinius validate [json|xml]"""
+    from datetime import datetime, timezone
+
+    from .. import remittance_file as rf
+    from ..remittance import LiveRemittance
+    from ..settings import ROOT, load_settings
+    from . import load_day
+
+    settings = load_settings()
+    ctx, invoices = load_day(ROOT, settings=settings)
+    payable = [i for i in invoices if i["channel"] == "jinius" and i.get("iban")]
+    if not payable:
+        print("no Jinius invoices with a verified IBAN today")
+        return 1
+    f = rf.build(payable, ctx, "GUARD-VALIDATE", datetime.now(timezone.utc), kind)
+    try:
+        answer = LiveRemittance(JiniusClient(settings)).validate(f)
+    except (ValueError, PermissionError, ConnectionError, NotConfigured) as exc:
+        print(f"Jinius refused the request: {exc}")
+        return 1
+    print(json.dumps(answer, indent=2, ensure_ascii=False))
+    return 0 if not answer.get("validationErrors") else 1
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:2] != ["validate"]:
+        print("usage: python -m guard.sources.jinius validate [json|xml]", file=sys.stderr)
+        raise SystemExit(2)
+    raise SystemExit(validate_cli(sys.argv[2] if len(sys.argv) > 2 else "json"))

@@ -57,6 +57,7 @@ export function BatchPayment({ invoices, batch, disabled }: {
     </div>
     {payment && <section aria-label="Payment result" className="space-y-2 border-t pt-3 text-sm">
       <p role="status" className={`rounded-sm px-3 py-2 text-base font-semibold ${response ? resultTone[response.status] : batch.sending ? resultTone.submitted : resultTone.unknown}`}>{response ? (response.status === 'submitted' && response.jinius_status && stages[response.jinius_status]) || statuses[response.status] : batch.sending ? 'Sending payment…' : 'Sending — outcome unknown'}</p>
+      {!!response?.jinius_errors?.length && <p className="text-danger">Jinius: {response.jinius_errors.join('; ')}</p>}
       {batch.pollError && <p>Unable to verify payment status. Checking again automatically.</p>}
       {batch.retry && <Button variant="outline" disabled={disabled || batch.sending} onClick={() => void submit(payment.ids, true)}>Send again</Button>}
       {response && <>
@@ -64,6 +65,7 @@ export function BatchPayment({ invoices, batch, disabled }: {
           <p>Total <strong>{eur.format(response.total)}</strong></p>
           <ul className="max-w-xl divide-y">{response.recipients.map((item, index) => <li key={index} className="flex justify-between gap-4 py-1"><span>{item.supplier}</span><span className="font-medium tabular-nums">{eur.format(item.amount)}</span></li>)}</ul>
           {response.channel_origin === 'MOCK' && <p className="font-medium">Payment execution simulated</p>}
+          {response.channel_origin === 'LIVE' && <p className="font-medium">Sent to Jinius Remittance (integration environment)</p>}
         </>}
         {!!response.rejected.length && <><h3 className="font-semibold">Not included</h3><ul>{response.rejected.map(item =>
           <li key={item.id}>{invoices.find(i => i.id === item.id)?.invoice_no ?? item.id} · {reasons[item.reason] ?? 'The server declined this invoice.'}</li>)}</ul></>}

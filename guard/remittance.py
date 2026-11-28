@@ -30,6 +30,7 @@ from .remittance_file import RemittanceFile
 
 SERVICE = "Jinius"
 SUBMIT_PATH, STATUS_PATH = "/v3/remittances", "/v3/remittances/{processingId}"
+PAYMENTS_PATH = "/v3/remittances/sent/payments"
 
 # remittanceStatus
 PROCESSING, VALIDATION_OK, SUBMITTED = "Processing", "ValidationSuccessful", "Submitted"
@@ -54,6 +55,10 @@ class ChannelStatus:
     errors: list[str] = field(default_factory=list)
 
 
+class RemittanceRejected(Exception):
+    """Jinius refused the file outright (HTTP 4xx on submit): nothing was initiated, no money moved."""
+
+
 class RemittanceChannel(Protocol):
     origin: str
 
@@ -63,17 +68,64 @@ class RemittanceChannel(Protocol):
 
 
 class LiveRemittance:
-    """Real Jinius Remittance. Waits for API access (and Mock Payment Settings on the platform)."""
+    """Jinius Remittance over the Integrations API (origin LIVE; JINIUS_REMITTANCE=live).
+
+    The platform must have "Pay others with 1bank" connected (Settings -> Payments), otherwise Jinius
+    answers 400 "OneBank payments deactivated" and the batch fails without any money moving.
+    Every HTTP call goes to the feed through JiniusClient."""
     origin = "LIVE"
 
+    def __init__(self, client) -> None:
+        self.client = client                     # guard.sources.jinius.JiniusClient
+
+    def validate(self, file: RemittanceFile) -> dict:
+        """POST /v3/remittances/filevalidation: Jinius checks the file, initiates nothing."""
+        return self.client.post_file("/v3/remittances/filevalidation", file.name, file.content, file.media_type,
+                                     {"remittanceExecutionMethod": "Unspecified"})
+
     def submit(self, file: RemittanceFile) -> str:
-        raise NotImplementedError("no Jinius API access yet")
+        try:
+            body = self.client.post_file(SUBMIT_PATH, file.name, file.content, file.media_type,
+                                         {"RemittanceExecutionMethod": "Unspecified"})
+        except (ValueError, PermissionError) as exc:      # 4xx: refused, nothing initiated
+            raise RemittanceRejected(str(exc)) from exc
+        pid = body.get("processingStatusId")
+        if not pid:
+            raise ConnectionError("Jinius accepted the file but returned no processingStatusId")
+        return pid
 
     def status(self, processing_id: str) -> ChannelStatus:
-        raise NotImplementedError("no Jinius API access yet")
+        try:
+            body = self.client.get(STATUS_PATH, path=f"{SUBMIT_PATH}/{processing_id}")
+        except ValueError as exc:
+            if "HTTP 404" in str(exc):
+                raise KeyError(processing_id) from None
+            raise ConnectionError(str(exc)) from exc
+        st = ChannelStatus(body.get("remittanceStatus") or PROCESSING,
+                           (body.get("remittancePaymentsProgress") or {}).get("allRemittancePaymentsStatus")
+                           or UNSPECIFIED,
+                           errors=[e.get("errorDescription") or e.get("errorCode") or ""
+                                   for e in body.get("validationErrors") or []][:5])
+        if body.get("failedDescription"):
+            st.errors.append(body["failedDescription"])
+        if st.remittance == SUBMITTED and body.get("batchNo"):
+            st.payments = self._payments(body["batchNo"])
+        return st
+
+    def _payments(self, batch_no: str) -> dict[str, str]:
+        out, page = {}, 1
+        while page <= 10:
+            body = self.client.get(PAYMENTS_PATH, {"batchNo": batch_no, "page": page, "pageSize": 50})
+            for p in body.get("payments") or []:
+                if p.get("paymentReferenceId"):
+                    out[p["paymentReferenceId"]] = p.get("status") or PENDING_APPROVAL
+            if page >= int((body.get("pageResponse") or {}).get("totalPages") or 1):
+                break
+            page += 1
+        return out
 
     def reset(self) -> None:
-        raise NotImplementedError("no Jinius API access yet")
+        """Nothing to wipe on the Jinius side: a demo reset only forgets our own ledger."""
 
 
 class MockRemittance:

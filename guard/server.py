@@ -31,7 +31,8 @@ from .data import Context
 from .money import D, q
 from .recorder import Recorder
 from .reconcile import reconcile
-from .remittance import MockRemittance, RemittanceChannel
+from .remittance import ChannelStatus, LiveRemittance, MockRemittance, RemittanceChannel, RemittanceRejected
+from .remittance import VALIDATION_FAILED
 from .risk import Decision, assess
 from .settings import Settings, load_settings
 from .sources import load_day
@@ -55,6 +56,14 @@ PLACEHOLDER_HTML = (
 )
 
 
+def make_channel(settings: Settings, clock: Clock, apilog: ApiLog) -> RemittanceChannel:
+    """JINIUS_REMITTANCE=live -> the real Jinius Remittance (needs Jinius credentials); else simulated."""
+    if settings.remittance_channel == "live":
+        from .sources.jinius import JiniusClient
+        return LiveRemittance(JiniusClient(settings, clock=clock, apilog=apilog))
+    return MockRemittance(settings.state_dir, clock, apilog, settings.simulate_timeout)
+
+
 class AppState:
     """All mutable server state. Every mutation happens under `lock`."""
 
@@ -66,8 +75,7 @@ class AppState:
         self.cfg = make_config()
         self.apilog = ApiLog(clock)
         self.recorder = Recorder(settings.replay_dir)
-        self.channel: RemittanceChannel = channel or MockRemittance(
-            settings.state_dir, clock, self.apilog, settings.simulate_timeout)
+        self.channel: RemittanceChannel = channel or make_channel(settings, clock, self.apilog)
         self.cache: dict[str, Decision] = {}
         # Bank of Cyprus sandbox: display only, never an input to the decision. Own lock: the calls are slow.
         self.boc_lock = threading.Lock()
@@ -224,7 +232,11 @@ def batch_view(batch: dict | None) -> dict:
     """Ledger status plus the Jinius stage (Processing, PendingApproval, Paid, Failed, ...)."""
     if batch is None:
         return {"status": "rejected", "jinius_status": None}
-    return {"status": batch["status"], "jinius_status": (batch.get("jinius") or {}).get("stage")}
+    jinius = batch.get("jinius") or {}
+    view = {"status": batch["status"], "jinius_status": jinius.get("stage")}
+    if jinius.get("errors"):
+        view["jinius_errors"] = jinius["errors"]      # why Jinius refused (e.g. 1bank not connected)
+    return view
 
 
 def pay_payload(state: AppState, result: dict) -> dict:
@@ -356,6 +368,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
                 try:
                     batch["processing_id"] = state.channel.submit(result["file"])
                     batch["jinius"] = {"remittance": "Processing", "all_payments": "Unspecified", "stage": "Processing"}
+                except RemittanceRejected as exc:
+                    # Refused outright: nothing was initiated, the invoices are payable again.
+                    payment.apply_status(bid, ChannelStatus(VALIDATION_FAILED, errors=[str(exc)[:200]]),
+                                         state.ctx, state.ledger)
                 except (TimeoutError, ConnectionError):
                     # The money may or may not have left. Never resend automatically: needs a human in 1bank.
                     payment.mark_unknown(bid, state.ctx, state.ledger, reason="timeout")
