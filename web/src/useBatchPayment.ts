@@ -21,6 +21,7 @@ interface Payment {
   response?: PayResponse
   // Keep completed or uncertain invoice IDs out of subsequent batches even on a stale day.
   held: string[]
+  unknownIds?: string[]
 }
 
 function read(): Payment | null {
@@ -38,12 +39,19 @@ function unresolved(payment: Payment | null) {
 }
 
 function received(payment: Payment, response: PayResponse): Payment {
-  if (!response.batch_id && !payment.ids.every(id => response.rejected.some(item => item.id === id))) {
+  if (!Array.isArray(response.rejected) || !Array.isArray(response.recipients) || !Number.isFinite(response.total)) {
     throw new Error('Incomplete batch response')
   }
-  const completed = response.batch_id && response.status !== 'submitted'
-  const accepted = completed ? payment.ids.filter(id => !response.rejected.some(item => item.id === id)) : []
-  return { ...payment, response, held: [...new Set([...payment.held, ...accepted])] }
+  const rejected = new Set(response.rejected.map(item => item.id))
+  const accepted = payment.ids.filter(id => !rejected.has(id))
+  if (!response.batch_id && response.status !== 'unknown' && (response.status !== 'failed' || accepted.length)) {
+    throw new Error('Incomplete batch response')
+  }
+  const held = response.status === 'submitted' ? payment.held : [...new Set([...payment.held, ...accepted])]
+  const unknownIds = response.status === 'unknown'
+    ? [...new Set([...(payment.unknownIds ?? []), ...accepted])]
+    : payment.unknownIds
+  return { ...payment, response, held, unknownIds }
 }
 
 export function useBatchPayment(refresh: () => Promise<void>, begin: () => boolean, end: () => void) {
@@ -126,7 +134,7 @@ export function useBatchPayment(refresh: () => Promise<void>, begin: () => boole
           if (!retry || !previous || previous.request_id !== payment?.request_id || previous.response) return
         } else if (unresolved(previous) || ids.some(id => previous?.held.includes(id))) return
         const next: Payment = resend && previous ? previous : {
-          request_id: crypto.randomUUID(), ids, held: previous?.held ?? [],
+          request_id: crypto.randomUUID(), ids, held: previous?.held ?? [], unknownIds: previous?.unknownIds,
         }
         save(next)
         try {

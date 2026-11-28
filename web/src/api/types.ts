@@ -52,6 +52,7 @@ export interface GuardApi {
   confirm(id: string): Promise<Invoice>
   cancel(id: string): Promise<Invoice>
   resetDemo(): Promise<void>
+  simulateTimeout(on: boolean): Promise<void>
   pay(ids: string[], requestId: string): Promise<PayResponse>
   payLookup(requestId: string): Promise<PayResponse>
   batchStatus(id: string): Promise<{ status: BatchStatus }>

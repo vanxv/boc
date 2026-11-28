@@ -12,6 +12,7 @@ interface MockSession {
   day: Day
   requests: [string, PayResponse][]
   batches: [string, Batch][]
+  simulateTimeout?: boolean
 }
 
 // Prepared decisions for the review cases in the demo fixture.
@@ -125,6 +126,12 @@ export const mockApi: GuardApi = {
     session = Promise.resolve(state)
   },
 
+  async simulateTimeout(on) {
+    const state = await getSession()
+    state.simulateTimeout = on
+    save(state)
+  },
+
   async pay(ids, requestId) {
     const state = await getSession()
     const previous = state.requests.find(([id]) => id === requestId)?.[1]
@@ -142,23 +149,24 @@ export const mockApi: GuardApi = {
     }
 
     const batchId = accepted.length ? crypto.randomUUID() : null
+    const simulateUnknown = state.simulateTimeout || new URLSearchParams(location.search).get('simulate') === 'unknown'
+    const status = !batchId ? 'failed' : simulateUnknown ? 'unknown' : 'submitted'
     const response: PayResponse = {
       batch_id: batchId,
-      status: batchId ? 'submitted' : 'failed',
+      status,
       total: accepted.reduce((cents, { amount }) => cents + Math.round(amount * 100), 0) / 100,
       recipients: accepted.map(({ supplier, amount }) => ({ supplier, amount })),
       rejected,
     }
     if (batchId) {
       response.channel_origin = 'MOCK'
-      const simulateUnknown = new URLSearchParams(location.search).get('simulate') === 'unknown'
       state.batches.push([batchId, {
         ids: accepted.map(({ id }) => id),
         settlesAt: Date.now() + 2_000,
         outcome: simulateUnknown ? 'unknown' : 'executed',
-        status: 'submitted',
+        status,
       }])
-      for (const invoice of accepted) invoice.payment_status = 'pending'
+      for (const invoice of accepted) invoice.payment_status = simulateUnknown ? 'unknown' : 'pending'
     }
     state.requests.push([requestId, response])
     save(state)

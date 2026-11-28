@@ -5,6 +5,10 @@ import type { GuardApi } from './types'
 export const USE_MOCK = (import.meta.env.VITE_USE_MOCK ?? 'true') === 'true'
 
 const post = { method: 'POST' }
+function postJson(body: object): RequestInit {
+  return { ...post, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+}
+
 const serverApi: GuardApi = {
   getDay: () => requestJson('/api/day'),
   confirm: (id) => requestJson(`/api/invoices/${encodeURIComponent(id)}/confirm`, post),
@@ -12,11 +16,10 @@ const serverApi: GuardApi = {
   async resetDemo() {
     await request('/api/demo/reset', post)
   },
-  pay: (ids, requestId) => requestJson('/api/pay', {
-    ...post,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ids, request_id: requestId }),
-  }),
+  async simulateTimeout(on) {
+    await request('/api/demo/simulate_timeout', postJson({ on }))
+  },
+  pay: (ids, requestId) => requestJson('/api/pay', postJson({ ids, request_id: requestId })),
   payLookup: (requestId) => requestJson(`/api/pay/${encodeURIComponent(requestId)}`),
   batchStatus: (id) => requestJson(`/api/batches/${encodeURIComponent(id)}`),
   getLog: () => requestJson('/api/log'),
