@@ -128,6 +128,24 @@ def test_redirect_with_error_or_without_code_is_a_clear_error():
         _code_from_input("http://x/?code=abc&state=other", expected_state="mine")
 
 
+def test_subscription_answers_as_one_element_lists_are_accepted(env):
+    """The real sandbox returns subscriptions wrapped in a list."""
+    bank = env[0]
+    original = bank.__call__
+
+    def wrapped(req):
+        resp = original(req)
+        if "/v1/subscriptions" in req.url.path and resp.status_code in (200, 201):
+            return httpx.Response(resp.status_code, json=[resp.json()])
+        return resp
+
+    env[4].http = httpx.Client(transport=httpx.MockTransport(wrapped))
+    printed = []
+    setup(env[2], ask=lambda _: "http://localhost:8000/boc/callback?code=the-code", out=printed.append,
+          http=env[4].http, clock=env[1])
+    assert any("Done" in x for x in printed)
+
+
 def test_missing_consent_is_reported(env):
     env[0].consent = False
     with pytest.raises(BocError, match="consent"):

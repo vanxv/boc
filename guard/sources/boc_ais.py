@@ -62,6 +62,13 @@ class Result:
     origin: str
 
 
+def _object(body) -> dict:
+    """The sandbox returns subscriptions as a one-element list; the docs show a bare object. Accept both."""
+    if isinstance(body, list):
+        return body[0] if body and isinstance(body[0], dict) else {}
+    return body if isinstance(body, dict) else {}
+
+
 def make_client() -> httpx.Client:
     return httpx.Client(timeout=httpx.Timeout(10.0, connect=3.0))
 
@@ -214,7 +221,7 @@ class BocSandboxAIS:
                               headers=self._headers(self.app_token(force=True)), json_body=body)
         if resp.status_code not in (200, 201):
             raise self._fail(resp, "create subscription")
-        sid = resp.json().get("subscriptionId")
+        sid = _object(resp.json()).get("subscriptionId")
         if not sid:
             raise BocError("create subscription: no subscriptionId in the response")
         session = self.load_session()
@@ -249,7 +256,7 @@ class BocSandboxAIS:
             got = self._send("GET", tpl, path, headers=self._headers(self.app_token(force=True)))
         if got.status_code != 200:
             raise self._fail(got, "get subscription")
-        cur = got.json()
+        cur = _object(got.json())
         selected = cur.get("selectedAccounts")
         if not selected:
             raise BocError("get subscription: no selectedAccounts, consent was not completed")
@@ -257,7 +264,7 @@ class BocSandboxAIS:
                  "selectedAccounts": selected, "accounts": cur.get("accounts"), "payments": cur.get("payments"),
                  "expirationDate": cur.get("expirationDate")}
         done = self._send("PATCH", tpl, path, headers=self._headers(self.user_token()), json_body=patch)
-        if done.status_code not in (200, 201) or done.json().get("status") != "ACTV":
+        if done.status_code not in (200, 201) or _object(done.json()).get("status") != "ACTV":
             raise self._fail(done, "activate subscription (expected status ACTV)")
 
     # ---- data with the LIVE -> REPLAY -> FIXTURE chain
