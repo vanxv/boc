@@ -286,6 +286,9 @@ class BocSandboxAIS:
             raise BocError("unauthorized after token refresh")
         if resp.status_code >= 500:
             raise _Unavailable(f"HTTP {resp.status_code}")
+        if resp.status_code == 400 and "max number of requests" in resp.text:
+            # PSD2 daily quota for calls made without the user present (errorCode 037): not a failure of ours.
+            raise _Unavailable("rate limited by the bank")
         if resp.status_code != 200:
             raise self._fail(resp, template)
         return resp.json()
@@ -309,9 +312,19 @@ class BocSandboxAIS:
                            lambda: [{"accountId": "FIXTURE-1", "currency": "EUR"}])
 
     def _first_account(self) -> str:
-        data = self.accounts().data
+        """The account id is remembered in the session: the sandbox allows only a few account-list calls a day."""
+        session = self.load_session()
+        if session.get("account_id"):
+            return session["account_id"]
+        res = self.accounts()
+        data = res.data
         items = data if isinstance(data, list) else (data or {}).get("accounts", [])
-        return items[0]["accountId"] if items else "FIXTURE-1"
+        account_id = items[0]["accountId"] if items else "FIXTURE-1"
+        if res.origin == "LIVE" and items:
+            session = self.load_session()
+            session["account_id"] = account_id
+            self.save_session(session)
+        return account_id
 
     def balance(self, account_id: str | None = None) -> Result:
         aid = account_id or self._first_account()
