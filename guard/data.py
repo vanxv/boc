@@ -18,6 +18,7 @@ class Context:
     """Всё, что нужно сигналам для проверки одного счёта."""
     client_id: str
     pay_day: date
+    client: dict                             # buyer record: tax ids and the BoC account that pays
     suppliers: dict[str, dict]
     history: list[dict]                      # платежи нашего клиента (выписка BoC)
     emails: dict[str, dict]
@@ -45,6 +46,7 @@ def load(root: Path = ROOT) -> tuple[Context, list[dict]]:
     net = _read(mock / "network_payments.json")
     ctx = Context(
         client_id=sup["client"]["id"],
+        client=sup["client"],
         pay_day=date.fromisoformat(today["pay_day"]),
         suppliers={s["id"]: s for s in sup["suppliers"]},
         history=_read(fix / "payments_history.json"),

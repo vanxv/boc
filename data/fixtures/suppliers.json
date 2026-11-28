@@ -2,7 +2,13 @@
   "client": {
     "id": "C-001",
     "name": "Andreas Food Distribution Ltd",
-    "city": "Nicosia"
+    "city": "Nicosia",
+    "tin": "10259001L",
+    "vat_number": "10259001L",
+    "company_reg_no": "HE259001",
+    "boc_account_number": "351012345671",
+    "iban": "CY11002003510000000012345671",
+    "bic": "BCYPCY2N"
   },
   "suppliers": [
     {
@@ -18,7 +24,11 @@
         "body_font": "Times-Roman",
         "producer": "Kyriakou Invoicing 3.2",
         "creator": "Kyriakou ERP"
-      }
+      },
+      "tin": "10301373B",
+      "vat_number": "10301373B",
+      "company_reg_no": "HE310017",
+      "email": "accounts@kyriakou-fresh.example"
     },
     {
       "id": "S-TRO",
@@ -33,7 +43,11 @@
         "body_font": "Helvetica",
         "producer": "SimplyBooks CY 5.0",
         "creator": "SimplyBooks CY"
-      }
+      },
+      "tin": "10302746C",
+      "vat_number": "10302746C",
+      "company_reg_no": "HE310034",
+      "email": "accounts@troodos-spring.example"
     },
     {
       "id": "S-MES",
@@ -49,7 +63,11 @@
         "body_font": "Helvetica",
         "producer": "Mesaoria Office 2.1",
         "creator": "Mesaoria Office"
-      }
+      },
+      "tin": "10304119D",
+      "vat_number": "10304119D",
+      "company_reg_no": "HE310051",
+      "email": "accounts@mesaoria-dry.example"
     },
     {
       "id": "S-LIM",
@@ -64,7 +82,11 @@
         "body_font": "Times-Roman",
         "producer": "LBS Billing 1.4",
         "creator": "LBS Billing"
-      }
+      },
+      "tin": "10305492E",
+      "vat_number": "10305492E",
+      "company_reg_no": "HE310068",
+      "email": "accounts@limassol-bakery.example"
     },
     {
       "id": "S-NCR",
@@ -79,7 +101,11 @@
         "body_font": "Helvetica",
         "producer": "Jinius",
         "creator": "Jinius"
-      }
+      },
+      "tin": "10306865F",
+      "vat_number": "10306865F",
+      "company_reg_no": "HE310085",
+      "email": "accounts@nicosia-coffee.example"
     },
     {
       "id": "S-LCS",
@@ -94,7 +120,11 @@
         "body_font": "Helvetica",
         "producer": "Jinius",
         "creator": "Jinius"
-      }
+      },
+      "tin": "10308238G",
+      "vat_number": "10308238G",
+      "company_reg_no": "HE310102",
+      "email": "accounts@larnaca-cleaning.example"
     },
     {
       "id": "S-PAF",
@@ -107,7 +137,11 @@
         "body_font": "Helvetica",
         "producer": "PackSoft 7",
         "creator": "PackSoft"
-      }
+      },
+      "tin": "10309611H",
+      "vat_number": "10309611H",
+      "company_reg_no": "HE310119",
+      "email": "accounts@paphos-packaging.example"
     },
     {
       "id": "S-ANS",
@@ -122,7 +156,11 @@
         "body_font": "Helvetica",
         "producer": "SeaBooks 2.0",
         "creator": "SeaBooks"
-      }
+      },
+      "tin": "10310984J",
+      "vat_number": "10310984J",
+      "company_reg_no": "HE310136",
+      "email": "accounts@ayia-napa.example"
     },
     {
       "id": "S-KLS",
@@ -137,7 +175,11 @@
         "body_font": "Times-Roman",
         "producer": "Linen Billing 3.1",
         "creator": "Linen Billing"
-      }
+      },
+      "tin": "10312357K",
+      "vat_number": "10312357K",
+      "company_reg_no": "HE310153",
+      "email": "accounts@kyrenia-linen.example"
     },
     {
       "id": "S-LGP",
@@ -152,7 +194,11 @@
         "body_font": "Helvetica",
         "producer": "Jinius",
         "creator": "Jinius"
-      }
+      },
+      "tin": "10313730L",
+      "vat_number": "10313730L",
+      "company_reg_no": "HE310170",
+      "email": "accounts@limni-greenhouse.example"
     },
     {
       "id": "S-PPG",
@@ -167,7 +213,11 @@
         "body_font": "Helvetica",
         "producer": "Jinius",
         "creator": "Jinius"
-      }
+      },
+      "tin": "10315103M",
+      "vat_number": "10315103M",
+      "company_reg_no": "HE310187",
+      "email": "accounts@polis-paper.example"
     }
   ],
   "previous_invoices": [

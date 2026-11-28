@@ -42,6 +42,7 @@ DEFAULT_ORIGIN = "FIXTURE"       # PDF invoices from tools/synthetic_data; Jiniu
 CONFIRM_MESSAGES = {
     "risk_red": "Red cannot be cleared by confirmation: verify and pay manually in 1bank",
     "risk_green": "Only yellow invoices need confirmation",
+    "no_iban": "The invoice has no IBAN to confirm: get the details from the supplier and pay in 1bank",
 }
 CANCEL_MESSAGES = {
     "risk_green": "Green invoices do not need to be cancelled",
@@ -74,7 +75,7 @@ class AppState:
         self.boc = boc or BocSandboxAIS(self.boc_http, settings, clock, self.apilog, self.recorder)
         self.ctx: Context
         self.invoices: list[dict]
-        self.ctx, self.invoices = load_day(settings.root, self.apilog, clock)
+        self.ctx, self.invoices = load_day(settings.root, self.apilog, clock, settings)
         self.ledger = store.load_state(self.ctx, settings.state_dir)
 
     def reset(self) -> None:
@@ -83,7 +84,7 @@ class AppState:
         if isinstance(self.channel, MockRemittance):
             self.channel.simulate_timeout = self.settings.simulate_timeout
         store.clear_state(self.settings.state_dir)
-        self.ctx, self.invoices = load_day(self.settings.root, self.apilog, self.clock)
+        self.ctx, self.invoices = load_day(self.settings.root, self.apilog, self.clock, self.settings)
         self.ledger = payment.Ledger()
         self.ledger.journal.append({"event": "demo_reset"})
         self.invalidate()
@@ -176,6 +177,7 @@ def serialize_invoice(state: AppState, inv: dict) -> dict:
         "channel": inv.get("channel", "email_pdf"),
         "origin": inv.get("origin", DEFAULT_ORIGIN),
         "iban_masked": ib.masked(inv.get("iban") or ""),
+        "iban_source": inv.get("iban_source", "invoice" if inv.get("iban") else None),
         "risk_level": d.level,
         "payment_status": state.ledger.of(inv),
         "score": d.score,

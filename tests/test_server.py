@@ -45,15 +45,17 @@ def err(r):
 
 def test_day_matches_fixture_and_summary(client):
     fixture = json.loads((ROOT / "data/fixtures/invoices_today.json").read_text())
-    jinius = json.loads((ROOT / "data/fixtures/jinius_invoices.json").read_text())
+    jinius = json.loads((ROOT / "data/fixtures/jinius_invoices.json").read_text())["documents"]
+    approved = [d for d in jinius if d["status"] == "Approved"]
     body = client.get("/api/day").json()
-    assert len(body["invoices"]) == len(fixture["invoices"]) + len(jinius["items"])
+    assert len(body["invoices"]) == len(fixture["invoices"]) + len(approved)
     assert body["pay_day"] == fixture["pay_day"]
     for lvl in ("green", "yellow", "red"):
         assert body["summary"][lvl] == sum(1 for i in body["invoices"] if i["risk_level"] == lvl)
     assert body["summary"]["checks"] == 7
     suppliers = {i["supplier_id"]: False for i in fixture["invoices"]}
-    suppliers.update({i["supplier"]["id"]: True for i in jinius["items"]})
+    sup_by_tin = {x["tin"]: x["id"] for x in json.loads((ROOT / "data/fixtures/suppliers.json").read_text())["suppliers"]}
+    suppliers.update({sup_by_tin[d["issuerTaxIdNumber"]]: True for d in approved})
     assert body["jinius_counter"] == {"outside": sum(not v for v in suppliers.values()), "total": len(suppliers)}
     inv = body["invoices"][0]
     assert {"id", "supplier", "invoice_no", "amount", "channel", "origin", "iban_masked", "risk_level",
@@ -195,8 +197,9 @@ def test_demo_reset_and_prod_forbidden(day, clock, ids, tmp_path):
 
 
 def test_log_has_only_startup_source_attempts_and_placeholder_page(client):
-    # only the Jinius stub answered at startup; the unimplemented live source made no call
-    assert [(e["service"], e["path"], e["origin"]) for e in client.get("/api/log").json()] == [("Jinius", "/invoices", "MOCK")]
+    # only the Jinius stub answered at startup; the live source has no credentials and made no call
+    assert [(e["service"], e["path"], e["origin"]) for e in client.get("/api/log").json()] == [
+        ("Jinius", "/v3/invoices/payable", "MOCK")]
     assert client.get("/").status_code == 200
 
 

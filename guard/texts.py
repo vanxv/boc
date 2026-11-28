@@ -35,6 +35,7 @@ TEXTS: dict[str, str] = {
     "mod_after_create": "the file was modified {span} after creation",
     # --- risk floors and fallbacks
     "no_iban": "the invoice has no IBAN, so the payment details cannot be checked",
+    "no_iban_jinius": "Jinius invoices carry no IBAN and there is no verified IBAN for this supplier in your records",
     "invalid_iban": "the invoice IBAN is invalid: checksum mismatch",
     "no_history": "this supplier has no payment history yet",
     "iban_differs_from_history": "IBAN does not match previous payments to this supplier",
@@ -55,6 +56,7 @@ TEXTS: dict[str, str] = {
     "vop_warning": " If the bank shows \"close match\" or \"no match\", it is not a typo: do not proceed without a call.",
     "action_red": "Stopped before payment. Do not pay until you verify: {call}.{vop}",
     "action_yellow": "Confirm the payment details before paying: {call}.{vop}",
+    "action_no_iban": "Get the payment details from the supplier by phone and pay in 1bank: {call}.",
     "action_green": "OK to pay.",
     # --- console rendering
     "mock_note": "[MOCK: other clients' data is simulated]",

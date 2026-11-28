@@ -1,77 +1,304 @@
 {
-  "total": 4,
-  "items": [
+  "documents": [
     {
-      "id": "JIN-6",
-      "invoiceNumber": "NCR-715",
-      "issueDate": "2026-11-24",
-      "buyer": {
-        "id": "C-001"
+      "kind": "Invoice",
+      "id": "0bae335c-d4b6-589a-927a-9228a5c0ca92",
+      "documentNumber": "NCR-715",
+      "currency": "EUR",
+      "status": "Approved",
+      "issueDate": "2026-11-24T09:00:00Z",
+      "dueDate": "2026-12-24T09:00:00Z",
+      "modificationDate": "2026-11-24T11:00:00Z",
+      "issuerVatNumber": "10306865F",
+      "issuerTaxIdNumber": "10306865F",
+      "issuerCompanyRegistrationNumber": "HE310085",
+      "issuerLegalEntityDetails": {
+        "registeredBusinessName": "Nicosia Coffee Roasters Ltd",
+        "registeredCountry": "Cyprus",
+        "registeredCountryCode": "CY"
       },
-      "supplier": {
-        "id": "S-NCR",
-        "name": "Nicosia Coffee Roasters Ltd",
-        "iban": "CY39002001000000357000410007"
+      "recipientVatNumber": "10259001L",
+      "recipientTaxIdNumber": "10259001L",
+      "recipientCompanyRegistrationNumber": "HE259001",
+      "recipientLegalEntityDetails": {
+        "registeredBusinessName": "Andreas Food Distribution Ltd",
+        "registeredCountry": "Cyprus",
+        "registeredCountryCode": "CY"
       },
-      "totalAmount": {
-        "value": "548.00",
-        "currency": "EUR"
-      },
+      "lineItems": [
+        {
+          "code": "L1",
+          "description": "Goods as per order",
+          "quantity": 1,
+          "unit": "Pieces",
+          "price": 460.5,
+          "discountPercentage": 0,
+          "taxPercentage": "NineteenPercent",
+          "discount": 0,
+          "lineTotal": 548.0,
+          "taxAmount": 87.5
+        }
+      ],
+      "net": 460.5,
+      "vatAmount": 87.5,
+      "totalAmount": 548.0,
+      "discount": 0,
+      "initial": 460.5,
+      "documents": [],
+      "payments": [],
       "_fixture_case": "green_jinius_coffee"
     },
     {
-      "id": "JIN-7",
-      "invoiceNumber": "LCS-314",
-      "issueDate": "2026-11-25",
-      "buyer": {
-        "id": "C-001"
+      "kind": "Invoice",
+      "id": "eb0c2505-684b-5c9a-8d20-27f4265b300a",
+      "documentNumber": "LCS-314",
+      "currency": "EUR",
+      "status": "Approved",
+      "issueDate": "2026-11-25T09:00:00Z",
+      "dueDate": "2026-12-25T09:00:00Z",
+      "modificationDate": "2026-11-25T11:00:00Z",
+      "issuerVatNumber": "10308238G",
+      "issuerTaxIdNumber": "10308238G",
+      "issuerCompanyRegistrationNumber": "HE310102",
+      "issuerLegalEntityDetails": {
+        "registeredBusinessName": "Larnaca Cleaning Supplies Ltd",
+        "registeredCountry": "Cyprus",
+        "registeredCountryCode": "CY"
       },
-      "supplier": {
-        "id": "S-LCS",
-        "name": "Larnaca Cleaning Supplies Ltd",
-        "iban": "CY12002001000000357000410008"
+      "recipientVatNumber": "10259001L",
+      "recipientTaxIdNumber": "10259001L",
+      "recipientCompanyRegistrationNumber": "HE259001",
+      "recipientLegalEntityDetails": {
+        "registeredBusinessName": "Andreas Food Distribution Ltd",
+        "registeredCountry": "Cyprus",
+        "registeredCountryCode": "CY"
       },
-      "totalAmount": {
-        "value": "214.00",
-        "currency": "EUR"
-      },
+      "lineItems": [
+        {
+          "code": "L1",
+          "description": "Goods as per order",
+          "quantity": 1,
+          "unit": "Pieces",
+          "price": 179.83,
+          "discountPercentage": 0,
+          "taxPercentage": "NineteenPercent",
+          "discount": 0,
+          "lineTotal": 214.0,
+          "taxAmount": 34.17
+        }
+      ],
+      "net": 179.83,
+      "vatAmount": 34.17,
+      "totalAmount": 214.0,
+      "discount": 0,
+      "initial": 179.83,
+      "documents": [],
+      "payments": [],
       "_fixture_case": "green_jinius_cleaning"
     },
     {
-      "id": "JIN-11",
-      "invoiceNumber": "LGP-315",
-      "issueDate": "2026-11-25",
-      "buyer": {
-        "id": "C-001"
+      "kind": "Invoice",
+      "id": "838ce704-91e2-579b-91d7-a381755ad5d7",
+      "documentNumber": "LGP-315",
+      "currency": "EUR",
+      "status": "Approved",
+      "issueDate": "2026-11-25T09:00:00Z",
+      "dueDate": "2026-12-25T09:00:00Z",
+      "modificationDate": "2026-11-25T11:00:00Z",
+      "issuerVatNumber": "10313730L",
+      "issuerTaxIdNumber": "10313730L",
+      "issuerCompanyRegistrationNumber": "HE310170",
+      "issuerLegalEntityDetails": {
+        "registeredBusinessName": "Limni Greenhouse Produce Ltd",
+        "registeredCountry": "Cyprus",
+        "registeredCountryCode": "CY"
       },
-      "supplier": {
-        "id": "S-LGP",
-        "name": "Limni Greenhouse Produce Ltd",
-        "iban": "CY28002001000000357000410011"
+      "recipientVatNumber": "10259001L",
+      "recipientTaxIdNumber": "10259001L",
+      "recipientCompanyRegistrationNumber": "HE259001",
+      "recipientLegalEntityDetails": {
+        "registeredBusinessName": "Andreas Food Distribution Ltd",
+        "registeredCountry": "Cyprus",
+        "registeredCountryCode": "CY"
       },
-      "totalAmount": {
-        "value": "346.00",
-        "currency": "EUR"
-      },
+      "lineItems": [
+        {
+          "code": "L1",
+          "description": "Goods as per order",
+          "quantity": 1,
+          "unit": "Pieces",
+          "price": 290.76,
+          "discountPercentage": 0,
+          "taxPercentage": "NineteenPercent",
+          "discount": 0,
+          "lineTotal": 346.0,
+          "taxAmount": 55.24
+        }
+      ],
+      "net": 290.76,
+      "vatAmount": 55.24,
+      "totalAmount": 346.0,
+      "discount": 0,
+      "initial": 290.76,
+      "documents": [],
+      "payments": [],
       "_fixture_case": "green_jinius_produce"
     },
     {
-      "id": "JIN-12",
-      "invoiceNumber": "PPG-415",
-      "issueDate": "2026-11-26",
-      "buyer": {
-        "id": "C-001"
+      "kind": "Invoice",
+      "id": "009f36a9-54ca-5f45-8951-8394166315a5",
+      "documentNumber": "PPG-415",
+      "currency": "EUR",
+      "status": "Approved",
+      "issueDate": "2026-11-26T09:00:00Z",
+      "dueDate": "2026-12-26T09:00:00Z",
+      "modificationDate": "2026-11-26T11:00:00Z",
+      "issuerVatNumber": "10315103M",
+      "issuerTaxIdNumber": "10315103M",
+      "issuerCompanyRegistrationNumber": "HE310187",
+      "issuerLegalEntityDetails": {
+        "registeredBusinessName": "Polis Paper Goods Ltd",
+        "registeredCountry": "Cyprus",
+        "registeredCountryCode": "CY"
       },
-      "supplier": {
-        "id": "S-PPG",
-        "name": "Polis Paper Goods Ltd",
-        "iban": "CY98002001000000357000410012"
+      "recipientVatNumber": "10259001L",
+      "recipientTaxIdNumber": "10259001L",
+      "recipientCompanyRegistrationNumber": "HE259001",
+      "recipientLegalEntityDetails": {
+        "registeredBusinessName": "Andreas Food Distribution Ltd",
+        "registeredCountry": "Cyprus",
+        "registeredCountryCode": "CY"
       },
-      "totalAmount": {
-        "value": "172.00",
-        "currency": "EUR"
-      },
+      "lineItems": [
+        {
+          "code": "L1",
+          "description": "Goods as per order",
+          "quantity": 1,
+          "unit": "Pieces",
+          "price": 144.54,
+          "discountPercentage": 0,
+          "taxPercentage": "NineteenPercent",
+          "discount": 0,
+          "lineTotal": 172.0,
+          "taxAmount": 27.46
+        }
+      ],
+      "net": 144.54,
+      "vatAmount": 27.46,
+      "totalAmount": 172.0,
+      "discount": 0,
+      "initial": 144.54,
+      "documents": [],
+      "payments": [],
       "_fixture_case": "green_jinius_paper"
+    },
+    {
+      "kind": "Invoice",
+      "id": "f61674a5-0d22-5c80-9c2d-8c2c28fa656f",
+      "documentNumber": "LCS-316",
+      "currency": "EUR",
+      "status": "WaitingApproval",
+      "issueDate": "2026-11-26T09:00:00Z",
+      "dueDate": "2026-12-26T09:00:00Z",
+      "modificationDate": "2026-11-26T11:00:00Z",
+      "issuerVatNumber": "10308238G",
+      "issuerTaxIdNumber": "10308238G",
+      "issuerCompanyRegistrationNumber": "HE310102",
+      "issuerLegalEntityDetails": {
+        "registeredBusinessName": "Larnaca Cleaning Supplies Ltd",
+        "registeredCountry": "Cyprus",
+        "registeredCountryCode": "CY"
+      },
+      "recipientVatNumber": "10259001L",
+      "recipientTaxIdNumber": "10259001L",
+      "recipientCompanyRegistrationNumber": "HE259001",
+      "recipientLegalEntityDetails": {
+        "registeredBusinessName": "Andreas Food Distribution Ltd",
+        "registeredCountry": "Cyprus",
+        "registeredCountryCode": "CY"
+      },
+      "lineItems": [
+        {
+          "code": "L1",
+          "description": "Goods as per order",
+          "quantity": 1,
+          "unit": "Pieces",
+          "price": 157.98,
+          "discountPercentage": 0,
+          "taxPercentage": "NineteenPercent",
+          "discount": 0,
+          "lineTotal": 188.0,
+          "taxAmount": 30.02
+        }
+      ],
+      "net": 157.98,
+      "vatAmount": 30.02,
+      "totalAmount": 188.0,
+      "discount": 0,
+      "initial": 157.98,
+      "documents": [],
+      "payments": [],
+      "_fixture_case": "skip_waiting_approval"
+    },
+    {
+      "kind": "Invoice",
+      "id": "54331fc7-0849-51ee-945f-c9dc32239a20",
+      "documentNumber": "NCR-713",
+      "currency": "EUR",
+      "status": "Paid",
+      "issueDate": "2026-11-13T09:00:00Z",
+      "dueDate": "2026-12-13T09:00:00Z",
+      "modificationDate": "2026-11-13T11:00:00Z",
+      "issuerVatNumber": "10306865F",
+      "issuerTaxIdNumber": "10306865F",
+      "issuerCompanyRegistrationNumber": "HE310085",
+      "issuerLegalEntityDetails": {
+        "registeredBusinessName": "Nicosia Coffee Roasters Ltd",
+        "registeredCountry": "Cyprus",
+        "registeredCountryCode": "CY"
+      },
+      "recipientVatNumber": "10259001L",
+      "recipientTaxIdNumber": "10259001L",
+      "recipientCompanyRegistrationNumber": "HE259001",
+      "recipientLegalEntityDetails": {
+        "registeredBusinessName": "Andreas Food Distribution Ltd",
+        "registeredCountry": "Cyprus",
+        "registeredCountryCode": "CY"
+      },
+      "lineItems": [
+        {
+          "code": "L1",
+          "description": "Goods as per order",
+          "quantity": 1,
+          "unit": "Pieces",
+          "price": 447.9,
+          "discountPercentage": 0,
+          "taxPercentage": "NineteenPercent",
+          "discount": 0,
+          "lineTotal": 533.0,
+          "taxAmount": 85.1
+        }
+      ],
+      "net": 447.9,
+      "vatAmount": 85.1,
+      "totalAmount": 533.0,
+      "discount": 0,
+      "initial": 447.9,
+      "documents": [],
+      "payments": [
+        {
+          "kind": "OneBank",
+          "id": "PAY-54331fc7",
+          "transactionId": "TX-54331fc7",
+          "amount": 533.0
+        }
+      ],
+      "_fixture_case": "skip_already_paid"
     }
-  ]
+  ],
+  "pageResponse": {
+    "currentPage": 1,
+    "totalPages": 1,
+    "totalItems": 6
+  }
 }

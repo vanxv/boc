@@ -1,75 +1,260 @@
-"""Jinius invoice sources: the live API (not available yet) and a stub in the format we ASSUME.
+"""Jinius invoice sources: the live Integrations API and a stub that answers in the same format.
 
-The whole dependency on the Jinius invoice format lives in map_jinius_invoice().
+Format: GET /v3/invoices/payable from the Jinius API Technical Guide (Postman collection
+"Jinius Integrations API", 07.10.2026). What the guide fixes and this module relies on:
+
+  * a Jinius invoice has NO IBAN. The issuer is known only by its tax ids (issuerVatNumber,
+    issuerTaxIdNumber, issuerCompanyRegistrationNumber); a supplier is matched by 2 of the 3,
+    the same rule Jinius uses for remittance files. The IBAN to pay comes from our verified
+    supplier record, never from the invoice: an invoice cannot smuggle in new payment details.
+    No verified IBAN -> the invoice has none and the checks floor it at yellow;
+  * statuses: WaitingApproval, Approved, Paid, Rejected, Voided, InReview. Only Approved invoices
+    enter the payment day (the owner already accepted them in Jinius and they are not paid);
+  * an invoice is unique by documentNumber + the year of issueDate (the duplicate key);
+  * OneBank and manual payments can be partial: the amount due is totalAmount minus `payments`;
+  * pages: page / pageSize, the answer carries pageResponse {currentPage, totalPages, totalItems};
+  * auth: OAuth 2.0 client credentials, POST {base}/oauth/token, then a Bearer token.
+
+Every dependency on that format lives in this module. The checks see only Guard invoices.
 """
 from __future__ import annotations
 
 import json
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
-from ..money import D
+import httpx
+
+from ..apilog import ApiLog
+from ..clock import Clock, SystemClock
+from ..data import Context
+from ..money import D, q
+from ..settings import Settings
+from ..signals import active_confirmed_ibans
+from . import NotConfigured
+
+SERVICE = "Jinius"
+PAYABLE = "Approved"
+INVOICES_PATH = "/v3/invoices/payable"
+TOKEN_PATH = "/oauth/token"
+TAX_FIELDS = (("vat_number", "issuerVatNumber"), ("tin", "issuerTaxIdNumber"),
+              ("company_reg_no", "issuerCompanyRegistrationNumber"))
+MAX_PAGES = 20                       # 20 x 50 invoices: far above a micro-business payment day
+TOKEN_MARGIN = timedelta(seconds=60)
 
 
-def map_jinius_invoice(raw: dict) -> dict:
-    """Map one Jinius invoice to the Guard invoice format. ASSUMED input shape (no API docs yet):
+# ---------------------------------------------------------------- format
 
-        {"id": "JIN-6", "invoiceNumber": "NCR-715", "issueDate": "2026-11-24",
-         "buyer": {"id": "C-001"},
-         "supplier": {"id": "S-NCR", "name": "Nicosia Coffee Roasters Ltd", "iban": "CY.." or null},
-         "totalAmount": {"value": "548.00", "currency": "EUR"},
-         "_fixture_case": "green_jinius_coffee"}      # generator-only label, absent in real data
+def _day(value: str | None) -> str | None:
+    """'2026-11-24T09:00:00Z' or '2026-11-24' -> '2026-11-24'."""
+    return value[:10] if value else None
 
-    TO VERIFY when the Jinius API appears: field names; whether amounts are strings or numbers
-    and use dot decimals; whether the supplier IBAN is present on the invoice at all; whether
-    `supplier.id` is stable and matches our supplier reference; the date format; paging and status
-    fields (cancelled or already paid invoices must not enter the day).
-    """
-    supplier = raw.get("supplier") or {}
-    total = raw.get("totalAmount") or {}
+
+def _norm_id(value: str | None) -> str:
+    return "".join((value or "").split()).upper()
+
+
+def amount_due(doc: dict) -> Decimal:
+    """totalAmount minus what was already paid on the invoice (partial OneBank / manual payments)."""
+    paid = sum((D(p.get("amount") or 0) for p in doc.get("payments") or []), Decimal("0"))
+    return q(D(doc.get("totalAmount") or 0) - paid)
+
+
+def is_payable(doc: dict) -> bool:
+    """Only an Approved invoice with something left to pay enters the day."""
+    return (doc.get("kind") in (None, "", "Invoice") and doc.get("status") == PAYABLE
+            and amount_due(doc) > 0)
+
+
+def issuer_tax_ids(doc: dict) -> dict[str, str]:
+    return {ours: _norm_id(doc.get(theirs)) for ours, theirs in TAX_FIELDS if _norm_id(doc.get(theirs))}
+
+
+def match_supplier(tax_ids: dict[str, str], suppliers: dict[str, dict]) -> str | None:
+    """Supplier whose reference agrees with the invoice issuer on at least 2 of VAT / TIN / company
+    registration number and contradicts it on none. Several candidates -> None (never guess)."""
+    found = []
+    for sid, sup in suppliers.items():
+        same = conflict = 0
+        for field, value in tax_ids.items():
+            ref, value = _norm_id(sup.get(field)), _norm_id(value)
+            if ref and value:
+                same += ref == value
+                conflict += ref != value
+        if same >= 2 and not conflict:
+            found.append(sid)
+    return found[0] if len(found) == 1 else None
+
+
+def map_jinius_invoice(doc: dict, client_id: str) -> dict:
+    """One Jinius document -> a Guard invoice. supplier_id and iban are resolved later (resolve())."""
+    issuer = doc.get("issuerLegalEntityDetails") or {}
     inv = {
-        "id": raw["id"],
-        "client_id": (raw.get("buyer") or {}).get("id"),
-        "supplier_id": supplier.get("id"),
-        "supplier_name": supplier.get("name"),
-        "invoice_no": raw["invoiceNumber"],
-        "date": raw.get("issueDate"),
-        "amount": float(D(total["value"])),
-        "currency": total.get("currency", "EUR"),
-        "iban": supplier.get("iban") or None,
+        "id": f"JIN-{doc['id']}",
+        "jinius_id": doc["id"],
+        "client_id": client_id,
+        "supplier_id": None,
+        "supplier_name": issuer.get("registeredBusinessName") or "Unknown supplier",
+        "supplier_tax_ids": issuer_tax_ids(doc),
+        "invoice_no": doc["documentNumber"],
+        "date": _day(doc.get("issueDate")),
+        "due_date": _day(doc.get("dueDate")),
+        "amount": float(amount_due(doc)),
+        "currency": doc.get("currency") or "EUR",
+        "iban": None,
+        "iban_source": None,
+        "jinius_status": doc.get("status"),
         "pdf": None, "email_id": None, "channel": "jinius", "in_jinius": True,
     }
-    if raw.get("_fixture_case"):
-        inv["case"] = raw["_fixture_case"]
+    if doc.get("_fixture_case"):
+        inv["case"] = doc["_fixture_case"]
     return inv
 
 
-class JiniusLiveSource:
-    name, origin = "jinius_live", "LIVE"
+def reference_iban(supplier_id: str, ctx: Context) -> str | None:
+    """The verified IBAN to pay this supplier: the only active confirmed one, or, with several, the
+    one we paid last. Nothing verified -> None (the checks then floor the invoice at yellow)."""
+    sup = ctx.suppliers.get(supplier_id) or {}
+    confirmed = active_confirmed_ibans(sup, ctx.pay_day)
+    if len(confirmed) <= 1:
+        return confirmed[0] if confirmed else None
+    norm = {"".join(x.split()).upper(): x for x in confirmed}
+    for p in sorted(ctx.supplier_history(supplier_id), key=lambda p: p["date"], reverse=True):
+        hit = norm.get("".join((p.get("iban") or "").split()).upper())
+        if hit:
+            return hit
+    return None
 
-    def fetch(self, pay_day: date) -> list[dict]:
-        raise NotImplementedError("no Jinius API access yet")
 
+def resolve(inv: dict, ctx: Context) -> dict:
+    """Attach our supplier record and its verified IBAN. An issuer we do not know gets a provisional
+    supplier record (no history, no IBAN), so every check treats it as a new supplier."""
+    sid = match_supplier(inv["supplier_tax_ids"], ctx.suppliers)
+    if sid is None:
+        ids = inv["supplier_tax_ids"]
+        sid = "JIN-LE-" + (ids.get("tin") or ids.get("vat_number") or ids.get("company_reg_no") or inv["jinius_id"])
+        ctx.suppliers.setdefault(sid, {"id": sid, "name": inv["supplier_name"], "phone": None, "phone_source": None,
+                                       "in_jinius": True, "confirmed_ibans": [], "provisional": True, **ids})
+    else:
+        inv["supplier_name"] = ctx.suppliers[sid]["name"]
+    inv["supplier_id"] = sid
+    inv["iban"] = reference_iban(sid, ctx)
+    inv["iban_source"] = "supplier_record" if inv["iban"] else None
+    return inv
+
+
+def to_guard(docs: list[dict], ctx: Context, origin: str) -> list[dict]:
+    return [{**resolve(map_jinius_invoice(d, ctx.client_id), ctx), "origin": origin} for d in docs if is_payable(d)]
+
+
+# ---------------------------------------------------------------- stub
 
 class JiniusStubSource:
-    """Responses modelled by us (origin MOCK), not a recording of the real service."""
+    """Responses modelled by us (origin MOCK) in the documented format, not a recording of the service."""
     name, origin = "jinius_stub", "MOCK"
+    path_template = INVOICES_PATH
 
-    def __init__(self, root: Path, suppliers: dict[str, dict], path: Path | None = None) -> None:
-        self.path = Path(path) if path else Path(root) / "data" / "fixtures" / "jinius_invoices.json"
-        self.suppliers = suppliers
+    def __init__(self, ctx: Context, path: Path | None = None) -> None:
+        self.ctx = ctx
+        self.path = Path(path) if path else Path(ctx.root) / "data" / "fixtures" / "jinius_invoices.json"
 
     def fetch(self, pay_day: date) -> list[dict]:
         raw = json.loads(self.path.read_text(encoding="utf-8"))
-        return [self._with_iban({**map_jinius_invoice(r), "origin": self.origin}) for r in raw["items"]]
+        return to_guard(raw.get("documents") or [], self.ctx, self.origin)
 
-    def _with_iban(self, inv: dict) -> dict:
-        """An IBAN on the invoice is used as is (pain.001 pays the invoice IBAN, never the reference).
-        Only a missing IBAN is filled from the verified supplier record, and the invoice says so."""
-        if inv["iban"]:
-            return inv
-        confirmed = self.suppliers.get(inv["supplier_id"], {}).get("confirmed_ibans") or []
-        if confirmed:
-            inv["iban"] = confirmed[0]
-            inv["anomalies"] = [{"code": "iban_from_reference", "text": "IBAN taken from verified supplier record"}]
-        return inv
+
+# ---------------------------------------------------------------- live
+
+@dataclass
+class _Token:
+    value: str
+    expires_at: datetime
+
+
+class JiniusClient:
+    """OAuth 2.0 client credentials + GET with one retry on 401. Every request goes to the call feed."""
+
+    def __init__(self, settings: Settings, http: httpx.Client | None = None, clock: Clock | None = None,
+                 apilog: ApiLog | None = None) -> None:
+        if not (settings.jinius_client_id and settings.jinius_client_secret):
+            raise NotConfigured("JINIUS_CLIENT_ID / JINIUS_CLIENT_SECRET are not set in .env")
+        self.cfg, self.clock, self.apilog = settings, clock or SystemClock(), apilog
+        self.http = http or httpx.Client(timeout=httpx.Timeout(10.0, connect=3.0))
+        self._token: _Token | None = None
+
+    def _send(self, method: str, template: str, url: str, **kw) -> httpx.Response:
+        start = self.clock.now()
+        try:
+            resp = self.http.request(method, url, **kw)
+        except httpx.HTTPError as exc:
+            self._log(method, template, 0, start)
+            raise ConnectionError(f"Jinius {template}: {type(exc).__name__}") from exc
+        self._log(method, template, resp.status_code, start)
+        return resp
+
+    def _log(self, method: str, template: str, status: int, start: datetime) -> None:
+        if self.apilog:
+            ms = int((self.clock.now() - start).total_seconds() * 1000)
+            self.apilog.log_call(SERVICE, method, template, status, ms, "LIVE")
+
+    def token(self, force: bool = False) -> str:
+        if not force and self._token and self.clock.now() < self._token.expires_at - TOKEN_MARGIN:
+            return self._token.value
+        resp = self._send("POST", TOKEN_PATH, self.cfg.jinius_api_base + TOKEN_PATH, data={
+            "grant_type": "client_credentials", "client_id": self.cfg.jinius_client_id,
+            "client_secret": self.cfg.jinius_client_secret})
+        if resp.status_code >= 500:
+            raise ConnectionError(f"Jinius token endpoint: HTTP {resp.status_code}")
+        if resp.status_code != 200:
+            raise PermissionError(f"Jinius rejected the client credentials: HTTP {resp.status_code}")
+        body = resp.json()
+        ttl = int(body.get("expires_in") or 3600)
+        self._token = _Token(body["access_token"], self.clock.now() + timedelta(seconds=ttl))
+        return self._token.value
+
+    def get(self, template: str, params: dict | None = None) -> dict:
+        for attempt in (0, 1):
+            resp = self._send("GET", template, self.cfg.jinius_api_base + template, params=params,
+                              headers={"Authorization": f"Bearer {self.token(force=attempt == 1)}",
+                                       "Accept": "application/json"})
+            if resp.status_code != 401:
+                break
+        if resp.status_code >= 500 or resp.status_code == 401:
+            raise ConnectionError(f"Jinius {template}: HTTP {resp.status_code}")
+        if resp.status_code != 200:
+            # error body is {"StatusCode": ..., "Detail": ...}; Detail never holds our secrets
+            detail = ""
+            try:
+                detail = str(resp.json().get("Detail", ""))[:200]
+            except ValueError:
+                pass
+            raise ValueError(f"Jinius {template}: HTTP {resp.status_code} {detail}".strip())
+        return resp.json()
+
+
+class JiniusLiveSource:
+    """Jinius Integrations API (origin LIVE). Without JINIUS_CLIENT_ID / _SECRET in .env it raises
+    NotConfigured before any call, so the chain moves on to the stub and the feed shows nothing."""
+    name, origin = "jinius_live", "LIVE"
+    logs_own_calls = True            # JiniusClient writes each HTTP call to the feed itself
+
+    def __init__(self, ctx: Context, settings: Settings, http: httpx.Client | None = None,
+                 clock: Clock | None = None, apilog: ApiLog | None = None) -> None:
+        self.ctx, self.settings = ctx, settings
+        self.http, self.clock, self.apilog = http, clock, apilog
+        self.client: JiniusClient | None = None
+
+    def fetch(self, pay_day: date) -> list[dict]:
+        self.client = self.client or JiniusClient(self.settings, self.http, self.clock, self.apilog)
+        docs, page = [], 1
+        while page <= MAX_PAGES:
+            body = self.client.get(INVOICES_PATH, {"status": PAYABLE, "page": page,
+                                                   "pageSize": self.settings.jinius_page_size})
+            docs += body.get("documents") or []
+            pages = int((body.get("pageResponse") or {}).get("totalPages") or 1)
+            if page >= pages:
+                break
+            page += 1
+        return to_guard(docs, self.ctx, self.origin)

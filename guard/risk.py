@@ -84,6 +84,8 @@ def _action(level: str, invoice: dict, ctx: Context, new_iban: bool) -> str:
     phone, src = sup.get("phone"), sup.get("phone_source")
     call = text("call_with_phone", source=src, phone=phone) if phone else text("call_without_phone")
     vop = text("vop_warning") if new_iban else ""
+    if level == "no_iban":
+        return text("action_no_iban", call=call)
     if level in ("red", "yellow"):
         return text(f"action_{level}", call=call, vop=vop)
     return text("action_green")
@@ -126,7 +128,7 @@ def assess(invoice: dict, ctx: Context, cfg: dict | None = None) -> Decision:
     parts = [r.text for r in sorted((r for r in results if r.fired and r.text), key=lambda r: LINE_ORDER.index(r.id))]
     parts = parts[:LINE_MAX]
     if iban_problem == "no_iban":
-        parts.insert(0, text("no_iban"))
+        parts.insert(0, text("no_iban_jinius" if invoice.get("channel") == "jinius" else "no_iban"))
     elif iban_problem == "invalid_iban":
         parts.insert(0, text("invalid_iban"))
     if "no_history" in floors:
@@ -140,8 +142,10 @@ def assess(invoice: dict, ctx: Context, cfg: dict | None = None) -> Decision:
     line = line[0].upper() + line[1:]
 
     uses_mock = any(r.fired and r.origin == "MOCK" for r in results)
-    return Decision(invoice.get("id", ""), level, score, line, _action(level, invoice, ctx, new_iban),
-                    results, floors, uses_mock)
+    action = _action(level, invoice, ctx, new_iban)
+    if iban_problem == "no_iban" and level == "yellow":
+        action = _action("no_iban", invoice, ctx, False)
+    return Decision(invoice.get("id", ""), level, score, line, action, results, floors, uses_mock)
 
 
 def render(d: Decision, invoice: dict) -> str:

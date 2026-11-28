@@ -15,7 +15,7 @@ from . import iban as ib
 from .data import Context
 from .money import D, fmt
 from .risk import assess
-from .signals import iban_key
+from .signals import iban_key, issue_year
 
 PENDING, PAID, UNPAID, UNKNOWN, CANCELLED = "pending", "paid", "unpaid", "unknown", "cancelled"
 # unknown: отправка не подтвердилась (таймаут, обрыв). Деньги могли уйти — повторно не отправляем,
@@ -28,16 +28,17 @@ ALLOWED_CURRENCIES = {"EUR"}   # pain.001 here is SEPA only
 NS = "urn:iso:std:iso:20022:tech:xsd:pain.001.001.03"
 
 
-def doc_key(inv: dict) -> tuple[str, str, str]:
-    """Идентичность счёта: покупатель + поставщик + номер. Сумма и IBAN — не часть ключа."""
-    return inv["client_id"], inv["supplier_id"], inv["invoice_no"]
+def doc_key(inv: dict) -> tuple[str, str, str, int | None]:
+    """Идентичность счёта: покупатель + поставщик + номер + год выставления (правило Jinius).
+    Сумма и IBAN — не часть ключа."""
+    return inv["client_id"], inv["supplier_id"], inv["invoice_no"], issue_year(inv)
 
 
 def status_key(inv: dict) -> tuple[str, str, str]:
     """Key of the payment status. Same shape as doc_key, but the invoice id is part of it: an
     original and its duplicate share the document identity yet each has its own status, so
     cancelling the duplicate can never cancel the original."""
-    c, s, no = doc_key(inv)
+    c, s, no, _year = doc_key(inv)   # the invoice id already tells the years apart
     return c, s, f"{no}#{inv['id']}"
 
 
@@ -144,6 +145,8 @@ def confirm(ctx: Context, inv: dict, ledger: Ledger) -> None:
     level = assess(inv, ctx).level
     if level != "yellow":
         raise ValueError(f"risk_{level}")
+    if not inv.get("iban") or not ib.is_valid(inv["iban"]):
+        raise ValueError("no_iban")      # nothing to confirm: there are no payment details to call about
     confirm_by_call(ctx, inv, ledger)
 
 
@@ -188,7 +191,7 @@ def record_history(ctx: Context, inv: dict, when: str | None) -> None:
         "date": (when or ctx.pay_day.isoformat())[:10], "client_id": inv["client_id"],
         "supplier_id": inv["supplier_id"], "supplier_name": inv["supplier_name"], "iban": inv["iban"],
         "amount": inv["amount"], "currency": inv["currency"], "reference": inv["invoice_no"],
-        "status": "executed", "source": "Jinius Guard", "invoice_id": inv["id"]})
+        "status": "executed", "source": "Jinius Guard", "invoice_id": inv["id"], "invoice_date": inv.get("date")})
 
 
 def build_pain001(invoices: list[dict], ctx: Context, batch_id: str) -> str:

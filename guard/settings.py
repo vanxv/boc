@@ -33,6 +33,13 @@ class Settings:
     boc_scope_user: str = "UserOAuth2Security"
     boc_statement_days: int = 90
     boc_statement_max_count: int = 100
+    boc_statement_cache_s: int = 600        # 10 min: PSD2 allows ~4 statement reads a day without the user
+    # Jinius Integrations API (OAuth 2.0 client credentials). Empty id/secret -> the MOCK stub is used.
+    jinius_client_id: str = field(default="", repr=False)
+    jinius_client_secret: str = field(default="", repr=False)
+    jinius_api_base: str = "https://api.integration.platform.cy"
+    jinius_page_size: int = 50
+    remittance_format: str = "json"         # Jinius remittance advice file: "json" or "xml" (pain.001.001.03)
 
 
 def load_settings(env_file: Path | None = None) -> Settings:
@@ -55,4 +62,16 @@ def load_settings(env_file: Path | None = None) -> Settings:
         boc_scope_app=get("BOC_SCOPE_APP", "TPPOAuth2Security"),
         boc_scope_user=get("BOC_SCOPE_USER", "UserOAuth2Security"),
         boc_statement_days=int(get("BOC_STATEMENT_DAYS", "90")),
-        boc_statement_max_count=int(get("BOC_STATEMENT_MAX_COUNT", "100")))
+        boc_statement_max_count=int(get("BOC_STATEMENT_MAX_COUNT", "100")),
+        boc_statement_cache_s=int(get("BOC_STATEMENT_CACHE_S", "600")),
+        jinius_client_id=get("JINIUS_CLIENT_ID"), jinius_client_secret=get("JINIUS_CLIENT_SECRET"),
+        jinius_api_base=get("JINIUS_API_BASE", "https://api.integration.platform.cy").rstrip("/"),
+        jinius_page_size=int(get("JINIUS_PAGE_SIZE", "50")),
+        remittance_format=_choice(get("JINIUS_REMITTANCE_FORMAT", "json").lower(), ("json", "xml"),
+                                  "JINIUS_REMITTANCE_FORMAT"))
+
+
+def _choice(value: str, allowed: tuple[str, ...], name: str) -> str:
+    if value not in allowed:
+        raise ValueError(f"{name} must be one of {allowed}, got {value!r}")
+    return value

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import io
 import json
+import uuid
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -33,7 +34,13 @@ FIX = ROOT / "data" / "fixtures"
 MOCK = ROOT / "data" / "mock"
 PDFS = ROOT / "data" / "pdfs"
 
-CLIENT = {"id": "C-001", "name": "Andreas Food Distribution Ltd", "city": "Nicosia"}
+# Tax ids follow the Jinius Technical Guide formats: TIN and VAT are 8 digits + a letter (in Cyprus
+# the VAT number is built on the TIN), the company registration number is 1-2 letters + up to 8 digits.
+# The debtor account is the BoC sandbox test account (data/replay/BoC/accounts.json): Jinius Remittance
+# takes a BoC account number, digits only.
+CLIENT = {"id": "C-001", "name": "Andreas Food Distribution Ltd", "city": "Nicosia",
+          "tin": "10259001L", "vat_number": "10259001L", "company_reg_no": "HE259001",
+          "boc_account_number": "351012345671", "iban": "CY11002003510000000012345671", "bic": "BCYPCY2N"}
 PAY_DAY = date(2026, 11, 27)
 
 
@@ -112,6 +119,18 @@ SUPPLIERS = [
      "template": {"body_font": "Helvetica", "producer": "Jinius", "creator": "Jinius"}},
 ]
 SUP = {s["id"]: s for s in SUPPLIERS}
+TIN_LETTERS = "ABCDEFGHJKLMNPRSTUVWXYZ"
+
+
+def _tax_ids(k: int, sup: dict) -> dict:
+    tin = f"{10300000 + k * 1373:08d}{TIN_LETTERS[k % len(TIN_LETTERS)]}"
+    slug = "-".join(w.lower() for w in sup["name"].replace(" Ltd", "").split()[:2])
+    return {"tin": tin, "vat_number": tin, "company_reg_no": f"HE{310000 + k * 17}",
+            "email": f"accounts@{slug}.example"}
+
+
+for _k, _s in enumerate(SUPPLIERS, start=1):
+    _s.update(_tax_ids(_k, _s))
 
 
 # ---------- история платежей ----------
@@ -366,15 +385,52 @@ def main() -> None:
     pdf_rows = [r for r in rows if r["channel"] != "jinius"]
     jinius_rows = [r for r in rows if r["channel"] == "jinius"]
     _dump(FIX / "invoices_today.json", {"pay_day": PAY_DAY.isoformat(), "invoices": pdf_rows})
-    # Jinius invoices in the format we ASSUME the platform returns (see guard/sources/jinius.py).
-    _dump(FIX / "jinius_invoices.json", {"total": len(jinius_rows), "items": [
-        {"id": r["id"], "invoiceNumber": r["invoice_no"], "issueDate": r["date"], "buyer": {"id": r["client_id"]},
-         "supplier": {"id": r["supplier_id"], "name": r["supplier_name"], "iban": r["iban"]},
-         "totalAmount": {"value": f"{r['amount']:.2f}", "currency": r["currency"]},
-         "_fixture_case": r["case"]} for r in jinius_rows]})
+    # Jinius invoices as GET /v3/invoices/payable returns them (Jinius API Technical Guide). Two extra
+    # documents are not payable today (still waiting for approval, already paid): the source must skip them.
+    docs = [jinius_document(r) for r in jinius_rows] + [
+        jinius_document({"case": "skip_waiting_approval", "supplier_id": "S-LCS", "invoice_no": "LCS-316",
+                         "date": "2026-11-26", "amount": 188.0}, status="WaitingApproval"),
+        jinius_document({"case": "skip_already_paid", "supplier_id": "S-NCR", "invoice_no": "NCR-713",
+                         "date": "2026-11-13", "amount": 533.0}, status="Paid", paid=533.0),
+    ]
+    _dump(FIX / "jinius_invoices.json", {"documents": docs,
+                                         "pageResponse": {"currentPage": 1, "totalPages": 1, "totalItems": len(docs)}})
     _dump(FIX / "emails.json", emails)
     _dump(MOCK / "network_payments.json", network_mock())
     print(f"OK: {len(rows)} счетов на сегодня, {len(prev_rows)} прошлых, PDF в {PDFS.relative_to(ROOT)}")
+
+
+def jinius_document(r: dict, status: str = "Approved", paid: float = 0.0) -> dict:
+    """One payable invoice in the Jinius document payload. No IBAN: Jinius invoices do not carry one,
+    the issuer is known only by its tax ids. `_fixture_case` is a generator label, absent in real data."""
+    sup = SUP[r["supplier_id"]]
+    total = round(r["amount"], 2)
+    net = round(total / 1.19, 2)
+    vat = round(total - net, 2)
+    issued = datetime.fromisoformat(r["date"] + "T09:00:00")
+    stamp = lambda dt: dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    doc_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"jinius-guard/{sup['id']}/{r['invoice_no']}"))
+    return {
+        "kind": "Invoice", "id": doc_id, "documentNumber": r["invoice_no"], "currency": "EUR", "status": status,
+        "issueDate": stamp(issued), "dueDate": stamp(issued + timedelta(days=30)),
+        "modificationDate": stamp(issued + timedelta(hours=2)),
+        "issuerVatNumber": sup["vat_number"], "issuerTaxIdNumber": sup["tin"],
+        "issuerCompanyRegistrationNumber": sup["company_reg_no"],
+        "issuerLegalEntityDetails": {"registeredBusinessName": sup["name"], "registeredCountry": "Cyprus",
+                                     "registeredCountryCode": "CY"},
+        "recipientVatNumber": CLIENT["vat_number"], "recipientTaxIdNumber": CLIENT["tin"],
+        "recipientCompanyRegistrationNumber": CLIENT["company_reg_no"],
+        "recipientLegalEntityDetails": {"registeredBusinessName": CLIENT["name"], "registeredCountry": "Cyprus",
+                                        "registeredCountryCode": "CY"},
+        "lineItems": [{"code": "L1", "description": "Goods as per order", "quantity": 1, "unit": "Pieces",
+                       "price": net, "discountPercentage": 0, "taxPercentage": "NineteenPercent", "discount": 0,
+                       "lineTotal": total, "taxAmount": vat}],
+        "net": net, "vatAmount": vat, "totalAmount": total, "discount": 0, "initial": net,
+        "documents": [],
+        "payments": [{"kind": "OneBank", "id": f"PAY-{doc_id[:8]}", "transactionId": f"TX-{doc_id[:8]}",
+                      "amount": paid}] if paid else [],
+        "_fixture_case": r["case"],
+    }
 
 
 def _dump(path: Path, obj) -> None:

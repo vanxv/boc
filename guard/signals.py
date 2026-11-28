@@ -126,20 +126,41 @@ def urgency(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
     return SignalResult("urgency", False)
 
 
+def issue_year(inv: dict) -> int | None:
+    """Year of the invoice issue date. Jinius: a document is unique by number + issue year."""
+    d = str(inv.get("date") or "")[:4]
+    return int(d) if d.isdigit() else None
+
+
+def _paid_same_document(row: dict, year: int | None) -> bool:
+    """A history row is the same document when the issue years agree. Rows without the invoice
+    date (bank history) count when paid in the issue year or the next one: an invoice is not paid
+    before it is issued, and a year later the same number is a new document."""
+    if year is None:
+        return True
+    if row.get("invoice_date"):
+        return issue_year({"date": row["invoice_date"]}) == year
+    paid = issue_year({"date": row.get("date")})
+    return paid is None or paid in (year, year + 1)
+
+
 def duplicate(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
-    """Повторный счёт. Идентичность документа: покупатель + поставщик + номер счёта.
+    """Повторный счёт. Идентичность документа: покупатель + поставщик + номер счёта + год выставления
+    (так уникальность документа определяет Jinius: documentNumber + год issueDate).
 
     Сумма и IBAN в ключ не входят: если они у повторного счёта другие, это не новый счёт,
     а изменённый документ (частый приём мошенников), и он тоже стоп.
     """
     buyer, sid, no = invoice.get("client_id", ctx.client_id), invoice["supplier_id"], invoice["invoice_no"]
+    year = issue_year(invoice)
     ids = [x["id"] for x in ctx.today]
     pos = ids.index(invoice["id"]) if invoice["id"] in ids else len(ids)
     prior = [{"amount": p["amount"], "iban": p["iban"]} for p in ctx.supplier_history(sid)
-             if p["reference"] == no and p["client_id"] == buyer and p.get("invoice_id") != invoice["id"]]
+             if p["reference"] == no and p["client_id"] == buyer and p.get("invoice_id") != invoice["id"]
+             and _paid_same_document(p, year)]
     prior_today = [{"amount": x["amount"], "iban": x["iban"]} for x in ctx.today[:pos]
                    if x.get("client_id", ctx.client_id) == buyer and x["supplier_id"] == sid
-                   and x["invoice_no"] == no]
+                   and x["invoice_no"] == no and issue_year(x) == year]
     if not (prior or prior_today):
         return SignalResult("duplicate", False)
     paid = bool(prior)

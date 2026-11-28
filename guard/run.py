@@ -3,11 +3,11 @@ from __future__ import annotations
 
 from .sources import load_day
 from .risk import assess, render
-from .settings import ROOT
+from .settings import ROOT, load_settings
 
 
 def main() -> None:
-    ctx, invoices = load_day(ROOT)
+    ctx, invoices = load_day(ROOT, settings=load_settings())
     for inv in invoices:
         print(render(assess(inv, ctx), inv))
         print()
