@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import iban as ib
 from . import payment
+from . import state as store
 from .apilog import ApiLog
 from .clock import Clock, SystemClock
 from .config import make_config
@@ -58,17 +59,17 @@ class AppState:
         self.apilog = ApiLog(clock)
         self.recorder = Recorder(settings.replay_dir)
         self.cache: dict[str, Decision] = {}
-        # TODO(task-2): submitted_at moves into Ledger.batches and is persisted with it.
-        self.submitted_at: dict[str, datetime] = {}
         self.ctx: Context
         self.invoices: list[dict]
         self.ctx, self.invoices = load(settings.root)
-        self.ledger = load_state()
+        self.ledger = store.load_state(self.ctx, settings.state_dir)
 
     def reset(self) -> None:
+        """Demo reset: wipe the state directory (except the BoC session) and start the day over."""
+        store.clear_state(self.settings.state_dir)
         self.ctx, self.invoices = load(self.settings.root)
         self.ledger = payment.Ledger()
-        self.submitted_at.clear()
+        self.ledger.journal.append({"event": "demo_reset"})
         self.invalidate()
 
     def invalidate(self) -> None:
@@ -87,14 +88,9 @@ class AppState:
         raise api_error(404, "unknown_invoice", f"Invoice {invoice_id} not found")
 
 
-def load_state() -> payment.Ledger:
-    """TODO(task-2): read the ledger from disk. For now the state lives in memory only."""
-    return payment.Ledger()
-
-
 def save_state(state: AppState) -> None:
-    """TODO(task-2): write the ledger to disk atomically. No-op for now."""
-    return None
+    """Persist after every successful mutation, under the same lock as the mutation."""
+    store.save_state(state.ledger, state.ctx, state.settings.state_dir, state.clock.now())
 
 
 def api_error(status: int, code: str, message: str) -> HTTPException:
@@ -212,7 +208,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             known = req.request_id in state.ledger.requests
             result = payment.pay(req.ids, state.ctx, state.ledger, request_id=req.request_id)
             if not known and result["batch_id"]:
-                state.submitted_at[result["batch_id"]] = state.clock.now()
+                state.ledger.batches[result["batch_id"]]["submitted_at"] = state.clock.now().isoformat()
             state.invalidate()
             save_state(state)
             return pay_payload(state, result)
@@ -231,9 +227,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             batch = state.ledger.batches.get(batch_id)
             if batch is None:
                 raise api_error(404, "unknown_batch", f"Batch {batch_id} not found")
-            due = state.submitted_at.get(batch_id)
-            if batch["status"] == "submitted" and due and \
-                    state.clock.now() >= due + timedelta(seconds=EXECUTION_DELAY_S):
+            sent = batch.get("submitted_at")
+            if batch["status"] == "submitted" and sent and \
+                    state.clock.now() >= datetime.fromisoformat(sent) + timedelta(seconds=EXECUTION_DELAY_S):
                 payment.execute(batch_id, state.ctx, state.ledger)
                 state.invalidate()
                 save_state(state)
@@ -286,7 +282,11 @@ def _mount_frontend(app: FastAPI, settings: Settings) -> None:
 
 def main() -> None:
     settings = load_settings()
-    uvicorn.run(create_app(settings), host="127.0.0.1", port=settings.port, workers=1)
+    try:
+        app = create_app(settings)
+    except store.StateError as exc:
+        raise SystemExit(f"Cannot start: {exc}") from exc
+    uvicorn.run(app, host="127.0.0.1", port=settings.port, workers=1)
 
 
 if __name__ == "__main__":

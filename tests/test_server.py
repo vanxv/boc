@@ -21,8 +21,8 @@ def clock():
 
 
 @pytest.fixture
-def client(day, clock):  # `day` regenerates the fixture files first
-    return TestClient(create_app(Settings(), clock))
+def client(day, clock, tmp_path):  # `day` regenerates the fixture files first
+    return TestClient(create_app(Settings(state_dir=tmp_path), clock))
 
 
 @pytest.fixture
@@ -180,12 +180,12 @@ def test_decision_cache_reset_after_mutation(client, ids):
     assert invoices(client)[ids["troodos"]]["risk_level"] == "green"
 
 
-def test_demo_reset_and_prod_forbidden(day, clock, ids):
-    demo = TestClient(create_app(Settings(mode="demo"), clock))
+def test_demo_reset_and_prod_forbidden(day, clock, ids, tmp_path):
+    demo = TestClient(create_app(Settings(mode="demo", state_dir=tmp_path / "a"), clock))
     demo.post(f"/api/invoices/{ids['red']}/cancel")
     assert demo.post("/api/demo/reset").status_code == 200
     assert invoices(demo)[ids["red"]]["payment_status"] == "unpaid"
-    prod = TestClient(create_app(Settings(mode="prod"), clock))
+    prod = TestClient(create_app(Settings(mode="prod", state_dir=tmp_path / "b"), clock))
     r = prod.post("/api/demo/reset")
     assert r.status_code == 403 and err(r) == "demo_only"
 
@@ -197,7 +197,7 @@ def test_log_empty_and_placeholder_page(client):
 
 def test_static_frontend_served_and_api_wins(day, clock, tmp_path):
     (tmp_path / "index.html").write_text("<html>built</html>")
-    app = TestClient(create_app(Settings(web_dist=tmp_path), clock))
+    app = TestClient(create_app(Settings(web_dist=tmp_path, state_dir=tmp_path / "state"), clock))
     assert "built" in app.get("/").text
     assert "invoices" in app.get("/api/day").json()
 

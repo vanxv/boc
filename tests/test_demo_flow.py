@@ -16,8 +16,8 @@ def clock():
 
 
 @pytest.fixture
-def client(day, clock):
-    return TestClient(create_app(Settings(), clock))
+def client(day, clock, tmp_path):
+    return TestClient(create_app(Settings(state_dir=tmp_path), clock))
 
 
 def by_case(day):

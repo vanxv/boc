@@ -88,8 +88,8 @@ def test_apilog_is_thread_safe():
     assert len(log.recent(1000)) == 200
 
 
-def test_api_log_endpoint_order_limit_and_reset(day):
-    app = create_app(Settings(mode="demo"), FakeClock())
+def test_api_log_endpoint_order_limit_and_reset(day, tmp_path):
+    app = create_app(Settings(mode="demo", state_dir=tmp_path), FakeClock())
     client = TestClient(app)
     log = app.state.guard.apilog
     for i in range(60):
