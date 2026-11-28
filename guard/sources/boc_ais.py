@@ -39,6 +39,8 @@ SERVICE = "BoC"
 REFRESH_MARGIN = timedelta(minutes=5)     # refresh the app token this long before it expires
 SESSION_FILE = "boc_session.json"
 DEFAULT_TTL_S = 3600
+DEFAULT_ACCOUNTS = {"transactionHistory": True, "balance": True, "details": True, "checkFundsAvailability": True}
+DEFAULT_PAYMENTS = {"limit": 99999999, "currency": "EUR", "amount": 999999999}
 
 
 class BocError(Exception):
@@ -238,7 +240,9 @@ class BocSandboxAIS:
         return f"{self.cfg.boc_authorize_url}?{urlencode(q)}"
 
     def exchange_code(self, code: str) -> None:
+        # redirect_uri must equal the app's registered OAuth Redirect URL exactly (team guide, step 5).
         tok = self._token_request({"grant_type": "authorization_code", "code": code,
+                                   "redirect_uri": self.cfg.boc_redirect_uri,
                                    "scope": self.cfg.boc_scope_user}, "/oauth2/token")
         session = self.load_session()
         session["user"] = tok
@@ -260,9 +264,8 @@ class BocSandboxAIS:
         selected = cur.get("selectedAccounts")
         if not selected:
             raise BocError("get subscription: no selectedAccounts, consent was not completed")
-        patch = {"subscriptionId": sid, "status": "INPROGRESS", "description": cur.get("description", ""),
-                 "selectedAccounts": selected, "accounts": cur.get("accounts"), "payments": cur.get("payments"),
-                 "expirationDate": cur.get("expirationDate")}
+        # Minimal body that worked for other teams: the requested functions and payment limits, nothing else.
+        patch = {"accounts": cur.get("accounts") or DEFAULT_ACCOUNTS, "payments": cur.get("payments") or DEFAULT_PAYMENTS}
         done = self._send("PATCH", tpl, path, headers=self._headers(self.user_token()), json_body=patch)
         if done.status_code not in (200, 201) or _object(done.json()).get("status") != "ACTV":
             raise self._fail(done, "activate subscription (expected status ACTV)")

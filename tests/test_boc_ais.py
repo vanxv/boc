@@ -49,7 +49,8 @@ class FakeBank:
                                              "selectedAccounts": sel, "accounts": {"balance": True},
                                              "payments": {"limit": 1}, "expirationDate": "2027-01-01"})
         if path == "/v1/subscriptions/sub-1" and req.method == "PATCH":
-            assert json.loads(req.content)["status"] == "INPROGRESS"
+            body = json.loads(req.content)
+            assert set(body) == {"accounts", "payments"}     # minimal body, as in the team guide
             return httpx.Response(200, json={"status": "ACTV"})
         if self.down:
             return httpx.Response(503, json={"error": "maintenance"})
@@ -102,7 +103,8 @@ def test_full_flow_and_headers(env):
     create = next(c for c in bank.calls if c.url.path.endswith("/subscriptions") and c.method == "POST")
     assert sub_calls[0].headers["authorization"] == create.headers["authorization"]      # GET: app token
     assert sub_calls[1].headers["authorization"] != create.headers["authorization"]      # PATCH: user token
-    assert all(b"redirect_uri" not in c.content for c in bank.calls if c.url.path.endswith("/token"))
+    code_calls = [c for c in bank.calls if c.url.path.endswith("/token") and b"grant_type=authorization_code" in c.content]
+    assert code_calls and all(b"redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Fboc%2Fcallback" in c.content for c in code_calls)
     assert boc.accounts().origin == "LIVE"
     st = boc.statement()
     assert st.origin == "LIVE" and st.used_in_decision is False
