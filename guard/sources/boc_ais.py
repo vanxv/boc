@@ -1,0 +1,378 @@
+"""Bank of Cyprus sandbox, PSD2 Account Information (AIS).
+
+Flow (developer.bankofcyprus.com, "How to test our APIs"):
+  1. app token (client_credentials)      2. POST /v1/subscriptions
+  3. human consent in the browser        4. user token (authorization_code)
+  5. GET + PATCH the subscription -> ACTV   6. accounts, balance, statement
+
+Data chain per call: LIVE -> REPLAY (sanitized recording of a real response) -> FIXTURE.
+Every attempt goes to the call feed with its origin.
+
+IMPORTANT: the statement is for DISPLAY ONLY. A statement row has no recipient IBAN, so it cannot
+be a reference for payment details. The Guard decision is still built on the synthetic payment
+history (data/fixtures/payments_history.json); `Statement.used_in_decision` is always False.
+
+Setup (steps 1-5):  .venv/bin/python -m guard.sources.boc_ais setup
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import sys
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from urllib.parse import parse_qs, urlencode, urlparse
+
+import httpx
+
+from ..apilog import ApiLog
+from ..clock import Clock, SystemClock
+from ..money import D
+from ..recorder import Recorder, sanitize
+from ..settings import Settings, load_settings
+
+SERVICE = "BoC"
+REFRESH_MARGIN = timedelta(minutes=5)     # refresh the app token this long before it expires
+SESSION_FILE = "boc_session.json"
+DEFAULT_TTL_S = 3600
+
+
+class BocError(Exception):
+    """A definitive failure (bad credentials, rejected request). Messages never contain secrets."""
+
+
+class _Unavailable(Exception):
+    """5xx, timeout, no network or no session: the caller falls back to REPLAY / FIXTURE."""
+
+
+@dataclass
+class Statement:
+    rows: list[dict]
+    origin: str                       # LIVE | REPLAY | FIXTURE
+    used_in_decision: bool = False    # display only, see module docstring
+
+
+@dataclass
+class Result:
+    data: object
+    origin: str
+
+
+def make_client() -> httpx.Client:
+    return httpx.Client(timeout=httpx.Timeout(10.0, connect=3.0))
+
+
+# ---------------------------------------------------------------- parsing
+
+def parse_date(value: str | None) -> str | None:
+    """dd/mm/yyyy -> ISO. Missing or malformed -> None (not an error)."""
+    if not value:
+        return None
+    try:
+        return datetime.strptime(value, "%d/%m/%Y").date().isoformat()
+    except ValueError:
+        return None
+
+
+def parse_amount(value) -> Decimal | None:
+    if value is None:
+        return None
+    try:
+        return D(value)
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def statement_rows(body: dict) -> list[dict]:
+    """Statement response -> payments_history-like rows. Absent fields are None, never errors."""
+    rows = []
+    for t in (body or {}).get("transaction") or []:
+        amt = t.get("transactionAmount") or {}
+        rows.append({
+            "date": parse_date(t.get("postingDate")) or parse_date(t.get("valueDate")),
+            "amount": parse_amount(amt.get("amount")),
+            "currency": amt.get("currency"),
+            "reference": t.get("description") or "",
+            "direction": t.get("dcInd"),
+            "source": "BoC sandbox",
+        })
+    return rows
+
+
+# ---------------------------------------------------------------- client
+
+class BocSandboxAIS:
+    def __init__(self, http: httpx.Client, settings: Settings, clock: Clock | None = None,
+                 apilog: ApiLog | None = None, recorder: Recorder | None = None) -> None:
+        self.http, self.cfg = http, settings
+        self.clock = clock or SystemClock()
+        self.apilog, self.recorder = apilog, recorder
+        self.session_path = Path(settings.state_dir) / SESSION_FILE
+
+    # ---- session file (0600, never logged)
+    def load_session(self) -> dict:
+        try:
+            return json.loads(self.session_path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            return {}
+
+    def save_session(self, session: dict) -> None:
+        self.session_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.session_path.with_suffix(".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(session, f)
+        os.replace(tmp, self.session_path)
+
+    # ---- low-level send with feed entry
+    def _send(self, method: str, template: str, path: str, *, headers=None, params=None, data=None,
+              json_body=None) -> httpx.Response:
+        start = self.clock.now()
+        try:
+            resp = self.http.request(method, self.cfg.boc_api_base + path if path.startswith("/") else path,
+                                     headers=headers, params=params, data=data, json=json_body)
+        except httpx.HTTPError as exc:
+            self._log(method, template, 0, start, "LIVE")
+            raise _Unavailable(type(exc).__name__) from exc
+        self._log(method, template, resp.status_code, start, "LIVE")
+        return resp
+
+    def _log(self, method: str, template: str, status: int, start: datetime, origin: str) -> None:
+        if self.apilog:
+            ms = int((self.clock.now() - start).total_seconds() * 1000)
+            self.apilog.log_call(SERVICE, method, template, status, ms, origin)
+
+    @staticmethod
+    def _fail(resp: httpx.Response, what: str) -> BocError:
+        try:
+            body = json.dumps(sanitize(resp.json()))
+        except ValueError:
+            body = "<non-JSON body>"
+        return BocError(f"{what}: HTTP {resp.status_code} {body[:300]}")
+
+    # ---- tokens
+    def _token_request(self, grant: dict, template: str) -> dict:
+        form = {"client_id": self.cfg.boc_client_id, "client_secret": self.cfg.boc_client_secret, **grant}
+        resp = self._send("POST", template, self.cfg.boc_token_url, data=form)
+        if resp.status_code >= 500:
+            raise _Unavailable(f"token endpoint {resp.status_code}")
+        if resp.status_code != 200:
+            raise self._fail(resp, "token request rejected")
+        body = resp.json()
+        ttl = int(body.get("expires_in") or DEFAULT_TTL_S)
+        return {"token": body["access_token"], "refresh_token": body.get("refresh_token"),
+                "expires_at": (self.clock.now() + timedelta(seconds=ttl)).isoformat()}
+
+    def _fresh(self, tok: dict | None) -> bool:
+        return bool(tok) and self.clock.now() < datetime.fromisoformat(tok["expires_at"]) - REFRESH_MARGIN
+
+    def app_token(self, force: bool = False) -> str:
+        session = self.load_session()
+        if not force and self._fresh(session.get("app")):
+            return session["app"]["token"]
+        tok = self._token_request({"grant_type": "client_credentials", "scope": self.cfg.boc_scope_app}, "/oauth2/token")
+        session["app"] = tok
+        self.save_session(session)
+        return tok["token"]
+
+    def user_token(self, force: bool = False) -> str:
+        session = self.load_session()
+        user = session.get("user")
+        if not user:
+            raise _Unavailable("no user session: run setup")
+        if not force and self._fresh(user):
+            return user["token"]
+        if not user.get("refresh_token"):
+            raise BocError("user session expired: run setup again")
+        tok = self._token_request({"grant_type": "refresh_token", "refresh_token": user["refresh_token"],
+                                   "scope": self.cfg.boc_scope_user}, "/oauth2/token")
+        tok["refresh_token"] = tok["refresh_token"] or user["refresh_token"]
+        session["user"] = tok
+        self.save_session(session)
+        return tok["token"]
+
+    def _headers(self, token: str, subscription_id: str | None = None) -> dict:
+        h = {"Authorization": f"Bearer {token}", "journeyId": str(uuid.uuid4()),
+             "timeStamp": str(int(self.clock.now().timestamp())), "Accept": "application/json"}
+        if subscription_id:
+            h["subscriptionId"] = subscription_id
+        return h
+
+    # ---- subscription (setup)
+    def create_subscription(self) -> str:
+        body = {"accounts": {"transactionHistory": True, "balance": True, "details": True,
+                             "checkFundsAvailability": True},
+                "payments": {"limit": 1000, "currency": "EUR", "amount": 1000}}
+        resp = self._send("POST", "/v1/subscriptions", "/v1/subscriptions",
+                          headers=self._headers(self.app_token()), json_body=body)
+        if resp.status_code == 401:
+            resp = self._send("POST", "/v1/subscriptions", "/v1/subscriptions",
+                              headers=self._headers(self.app_token(force=True)), json_body=body)
+        if resp.status_code not in (200, 201):
+            raise self._fail(resp, "create subscription")
+        sid = resp.json().get("subscriptionId")
+        if not sid:
+            raise BocError("create subscription: no subscriptionId in the response")
+        session = self.load_session()
+        session["subscription_id"] = sid
+        self.save_session(session)
+        return sid
+
+    def authorize_url(self, subscription_id: str, state: str) -> str:
+        q = {"response_type": "code", "redirect_uri": self.cfg.boc_redirect_uri, "scope": self.cfg.boc_scope_user,
+             "client_id": self.cfg.boc_client_id, "subscriptionid": subscription_id, "state": state}
+        return f"{self.cfg.boc_authorize_url}?{urlencode(q)}"
+
+    def exchange_code(self, code: str) -> None:
+        tok = self._token_request({"grant_type": "authorization_code", "code": code,
+                                   "redirect_uri": self.cfg.boc_redirect_uri,
+                                   "scope": self.cfg.boc_scope_user}, "/oauth2/token")
+        session = self.load_session()
+        session["user"] = tok
+        self.save_session(session)
+
+    def activate_subscription(self) -> None:
+        session = self.load_session()
+        sid = session["subscription_id"]
+        path = f"/v1/subscriptions/{sid}"
+        tpl = "/v1/subscriptions/{subscriptionId}"
+        got = self._send("GET", tpl, path, headers=self._headers(self.app_token()))
+        if got.status_code == 401:
+            got = self._send("GET", tpl, path, headers=self._headers(self.app_token(force=True)))
+        if got.status_code != 200:
+            raise self._fail(got, "get subscription")
+        cur = got.json()
+        selected = cur.get("selectedAccounts")
+        if not selected:
+            raise BocError("get subscription: no selectedAccounts, consent was not completed")
+        patch = {"subscriptionId": sid, "status": "INPROGRESS", "description": cur.get("description", ""),
+                 "selectedAccounts": selected, "accounts": cur.get("accounts"), "payments": cur.get("payments"),
+                 "expirationDate": cur.get("expirationDate")}
+        done = self._send("PATCH", tpl, path, headers=self._headers(self.app_token()), json_body=patch)
+        if done.status_code not in (200, 201) or done.json().get("status") != "ACTV":
+            raise self._fail(done, "activate subscription (expected status ACTV)")
+
+    # ---- data with the LIVE -> REPLAY -> FIXTURE chain
+    def _live(self, template: str, path: str, params: dict | None) -> object:
+        sid = self.load_session().get("subscription_id")
+        if not sid:
+            raise _Unavailable("not set up")
+        for attempt in (0, 1):
+            token = self.user_token(force=attempt == 1)
+            resp = self._send("GET", template, path, headers=self._headers(token, sid), params=params)
+            if resp.status_code != 401:
+                break
+        if resp.status_code == 401:
+            raise BocError("unauthorized after token refresh")
+        if resp.status_code >= 500:
+            raise _Unavailable(f"HTTP {resp.status_code}")
+        if resp.status_code != 200:
+            raise self._fail(resp, template)
+        return resp.json()
+
+    def _chain(self, key: str, template: str, path: str, params: dict | None, fixture) -> Result:
+        try:
+            body = self._live(template, path, params)
+            if self.recorder:
+                self.recorder.record(SERVICE, key, body)
+            return Result(body, "LIVE")
+        except _Unavailable:
+            pass
+        replay = self.recorder.load(SERVICE, key) if self.recorder else None
+        origin, data = ("REPLAY", replay) if replay is not None else ("FIXTURE", fixture())
+        if self.apilog:
+            self.apilog.log_call(SERVICE, "GET", template, 200, 0, origin)
+        return Result(data, origin)
+
+    def accounts(self) -> Result:
+        return self._chain("accounts", "/v1/accounts", "/v1/accounts", None,
+                           lambda: [{"accountId": "FIXTURE-1", "currency": "EUR"}])
+
+    def _first_account(self) -> str:
+        data = self.accounts().data
+        items = data if isinstance(data, list) else (data or {}).get("accounts", [])
+        return items[0]["accountId"] if items else "FIXTURE-1"
+
+    def balance(self, account_id: str | None = None) -> Result:
+        aid = account_id or self._first_account()
+        return self._chain("balance", "/v1/accounts/{accountId}/balance", f"/v1/accounts/{aid}/balance", None,
+                           lambda: [])
+
+    def statement(self, account_id: str | None = None) -> Statement:
+        aid = account_id or self._first_account()
+        end = self.clock.now().date()
+        start = end - timedelta(days=self.cfg.boc_statement_days)
+        params = {"startDate": start.strftime("%d/%m/%Y"), "endDate": end.strftime("%d/%m/%Y"),
+                  "maxCount": self.cfg.boc_statement_max_count}
+        res = self._chain("statement", "/v1/accounts/{accountId}/statement", f"/v1/accounts/{aid}/statement",
+                          params, self._fixture_statement)
+        if res.origin == "FIXTURE":
+            return Statement(res.data, "FIXTURE")
+        return Statement(statement_rows(res.data), res.origin)
+
+    def _fixture_statement(self) -> list[dict]:
+        f = Path(self.cfg.root) / "data" / "fixtures" / "payments_history.json"
+        rows = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else []
+        return [{"date": r["date"], "amount": D(r["amount"]), "currency": r.get("currency"),
+                 "reference": r.get("reference", ""), "direction": "DEBIT", "source": "BoC statement (synthetic)"}
+                for r in rows]
+
+
+# ---------------------------------------------------------------- CLI
+
+def _code_from_input(text: str, expected_state: str) -> str:
+    """Accept the whole redirect URL or just the code. Verify `state` when it is present."""
+    text = text.strip()
+    if "code=" not in text:
+        return text
+    q = parse_qs(urlparse(text).query)
+    got = (q.get("state") or [None])[0]
+    if got is not None and not secrets.compare_digest(got, expected_state):
+        raise BocError("state mismatch: the redirect does not belong to this setup run")
+    return q["code"][0]
+
+
+def setup(settings: Settings | None = None, ask=input, out=print, http: httpx.Client | None = None,
+          clock: Clock | None = None) -> None:
+    settings = settings or load_settings()
+    if not (settings.boc_client_id and settings.boc_client_secret):
+        raise BocError("BOC_CLIENT_ID / BOC_CLIENT_SECRET are not set in .env")
+    clock = clock or SystemClock()
+    client = http or make_client()
+    try:
+        boc = BocSandboxAIS(client, settings, clock, ApiLog(clock), Recorder(settings.replay_dir))
+        out("1-2. app token and subscription ...")
+        sid = boc.create_subscription()
+        state = secrets.token_urlsafe(16)
+        out("3. Open this URL, sign in with the sandbox test user and give consent:")
+        out(boc.authorize_url(sid, state))
+        out("Then paste the full address of the page you land on (it contains code=...):")
+        boc.exchange_code(_code_from_input(ask("> "), state))
+        out("5. activating the subscription ...")
+        boc.activate_subscription()
+        out("6. checking accounts ...")
+        res = boc.accounts()
+        out(f"Done. Accounts source: {res.origin}. Session saved to {boc.session_path} (mode 0600).")
+    finally:
+        if http is None:
+            client.close()
+
+
+def main(argv: list[str]) -> int:
+    if argv[1:] != ["setup"]:
+        print("usage: python -m guard.sources.boc_ais setup", file=sys.stderr)
+        return 2
+    try:
+        setup()
+    except (BocError, _Unavailable) as exc:
+        print(f"BoC setup failed: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))
