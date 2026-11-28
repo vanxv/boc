@@ -21,7 +21,7 @@ data/state/
 # Фронтенд (React + Vite)
 node_modules/
 web/dist/
-web/.env.local
+web/.env*.local
 
 # Закрытые материалы партнёров (Jinius Technical Guide, Postman-коллекции) — не публикуем
 private/
