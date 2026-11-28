@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import threading
 import uuid
-from datetime import datetime, timedelta
 from decimal import Decimal
 
 import uvicorn
@@ -27,11 +26,11 @@ from .config import make_config
 from .data import Context, load
 from .money import D, q
 from .recorder import Recorder
+from .remittance import MockRemittance, RemittanceChannel
 from .risk import Decision, assess
 from .settings import Settings, load_settings
 
 ORIGIN = "FIXTURE"               # synthetic invoices from tools/synthetic_data
-EXECUTION_DELAY_S = 2            # MOCK execution: submitted -> executed after this long
 
 CONFIRM_MESSAGES = {
     "risk_red": "Red cannot be cleared by confirmation: verify and pay manually in 1bank",
@@ -51,13 +50,15 @@ PLACEHOLDER_HTML = (
 class AppState:
     """All mutable server state. Every mutation happens under `lock`."""
 
-    def __init__(self, settings: Settings, clock: Clock) -> None:
+    def __init__(self, settings: Settings, clock: Clock, channel: RemittanceChannel | None = None) -> None:
         self.settings = settings
         self.clock = clock
         self.lock = threading.Lock()
         self.cfg = make_config()
         self.apilog = ApiLog(clock)
         self.recorder = Recorder(settings.replay_dir)
+        self.channel: RemittanceChannel = channel or MockRemittance(
+            settings.state_dir, clock, self.apilog, settings.simulate_timeout)
         self.cache: dict[str, Decision] = {}
         self.ctx: Context
         self.invoices: list[dict]
@@ -66,6 +67,9 @@ class AppState:
 
     def reset(self) -> None:
         """Demo reset: wipe the state directory (except the BoC session) and start the day over."""
+        self.channel.reset()
+        if isinstance(self.channel, MockRemittance):
+            self.channel.simulate_timeout = self.settings.simulate_timeout
         store.clear_state(self.settings.state_dir)
         self.ctx, self.invoices = load(self.settings.root)
         self.ledger = payment.Ledger()
@@ -150,9 +154,11 @@ def pay_payload(state: AppState, result: dict) -> dict:
     for i in result["accepted"]:
         inv = by_id[i]
         per_supplier[inv["supplier_name"]] = per_supplier.get(inv["supplier_name"], Decimal("0")) + D(inv["amount"])
+    batch = state.ledger.batches.get(result["batch_id"] or "")
     return {
         "batch_id": result["batch_id"],
-        "status": "submitted" if result["batch_id"] else "rejected",
+        "status": "rejected" if not batch else "unknown" if batch["status"] == payment.UNKNOWN else "submitted",
+        "channel_origin": state.channel.origin,
         "total": money(sum(per_supplier.values(), Decimal("0"))),
         "recipients": [{"supplier": s, "amount": money(a)} for s, a in per_supplier.items()],
         "rejected": result["rejected"],
@@ -171,11 +177,16 @@ class PayRequest(BaseModel):
         return str(uuid.UUID(v))  # ValueError -> 422
 
 
+class SimulateTimeout(BaseModel):
+    on: bool
+
+
 # ---------------------------------------------------------------- app
 
-def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, clock: Clock | None = None,
+               channel: RemittanceChannel | None = None) -> FastAPI:
     settings = settings or load_settings()
-    state = AppState(settings, clock or SystemClock())
+    state = AppState(settings, clock or SystemClock(), channel)
     app = FastAPI(title="Jinius Guard")
     app.state.guard = state
 
@@ -208,7 +219,13 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             known = req.request_id in state.ledger.requests
             result = payment.pay(req.ids, state.ctx, state.ledger, request_id=req.request_id)
             if not known and result["batch_id"]:
-                state.ledger.batches[result["batch_id"]]["submitted_at"] = state.clock.now().isoformat()
+                bid = result["batch_id"]
+                state.ledger.batches[bid]["submitted_at"] = state.clock.now().isoformat()
+                try:
+                    state.channel.submit(bid, result["xml"])
+                except (TimeoutError, ConnectionError):
+                    # The money may or may not have left. Never resend automatically: needs a human in 1bank.
+                    payment.mark_unknown(bid, state.ctx, state.ledger, reason="timeout")
             state.invalidate()
             save_state(state)
             return pay_payload(state, result)
@@ -227,17 +244,29 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             batch = state.ledger.batches.get(batch_id)
             if batch is None:
                 raise api_error(404, "unknown_batch", f"Batch {batch_id} not found")
-            sent = batch.get("submitted_at")
-            if batch["status"] == "submitted" and sent and \
-                    state.clock.now() >= datetime.fromisoformat(sent) + timedelta(seconds=EXECUTION_DELAY_S):
-                payment.execute(batch_id, state.ctx, state.ledger)
-                state.invalidate()
-                save_state(state)
+            if batch["status"] == "submitted":
+                try:
+                    channel_status = state.channel.status(batch_id)
+                except KeyError:
+                    channel_status = "submitted"      # the channel has no record; keep waiting
+                if channel_status == "executed":
+                    payment.execute(batch_id, state.ctx, state.ledger)
+                    state.invalidate()
+                    save_state(state)
             return {"status": batch["status"]}
 
     @app.get("/api/log")
     def get_log() -> list:
         return state.apilog.recent(50)
+
+    @app.post("/api/demo/simulate_timeout")
+    def simulate_timeout(req: SimulateTimeout) -> dict:
+        if settings.mode != "demo":
+            raise api_error(403, "demo_only", "Failure simulation is available only in demo mode")
+        with state.lock:
+            if isinstance(state.channel, MockRemittance):
+                state.channel.simulate_timeout = req.on
+        return {"simulate_timeout": req.on}
 
     @app.post("/api/demo/reset")
     def demo_reset() -> dict:
