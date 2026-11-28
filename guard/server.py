@@ -5,6 +5,8 @@ their outcomes to HTTP. Run with: .venv/bin/python -m guard.server
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
 import threading
 import uuid
 from contextlib import asynccontextmanager
@@ -98,6 +100,52 @@ class AppState:
             if inv["id"] == invoice_id:
                 return inv
         raise api_error(404, "unknown_invoice", f"Invoice {invoice_id} not found")
+
+
+# A submitted batch with no confirmation from the channel after this many seconds becomes
+# "unknown": the money may or may not have left, so a human checks 1bank. Never resent.
+STUCK_AFTER_S = 30
+
+
+def settle_batch(state: AppState, batch_id: str) -> None:
+    """Ask the channel about one submitted batch and record the outcome. Call under state.lock.
+
+    executed                         → invoices paid
+    channel has no record of it      → unknown (we cannot tell whether the money left)
+    no answer for STUCK_AFTER_S s    → unknown
+    channel unreachable for now      → stays submitted until the STUCK_AFTER_S limit
+    """
+    batch = state.ledger.batches[batch_id]
+    if batch["status"] != "submitted":
+        return
+    try:
+        channel_status = state.channel.status(batch_id)
+    except KeyError:
+        payment.mark_unknown(batch_id, state.ctx, state.ledger, reason="channel_has_no_record")
+        _settled(state)
+        return
+    except (TimeoutError, ConnectionError, NotImplementedError):
+        channel_status = "submitted"
+    if channel_status == "executed":
+        payment.execute(batch_id, state.ctx, state.ledger)
+        _settled(state)
+        return
+    sent = batch.get("submitted_at")
+    if sent and state.clock.now() - datetime.fromisoformat(sent) > timedelta(seconds=STUCK_AFTER_S):
+        payment.mark_unknown(batch_id, state.ctx, state.ledger, reason="no_confirmation")
+        _settled(state)
+
+
+def settle_all(state: AppState) -> None:
+    """Settle every submitted batch. Call under state.lock."""
+    for batch_id, batch in list(state.ledger.batches.items()):
+        if batch["status"] == "submitted":
+            settle_batch(state, batch_id)
+
+
+def _settled(state: AppState) -> None:
+    state.invalidate()
+    save_state(state)
 
 
 def save_state(state: AppState) -> None:
@@ -240,6 +288,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
     @app.get("/api/day")
     def get_day() -> dict:
         with state.lock:
+            settle_all(state)   # a page reload must not leave invoices pending forever
             return day_payload(state)
 
     @app.post("/api/invoices/{invoice_id}/confirm")
@@ -281,15 +330,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
             batch = state.ledger.batches.get(batch_id)
             if batch is None:
                 raise api_error(404, "unknown_batch", f"Batch {batch_id} not found")
-            if batch["status"] == "submitted":
-                try:
-                    channel_status = state.channel.status(batch_id)
-                except KeyError:
-                    channel_status = "submitted"      # the channel has no record; keep waiting
-                if channel_status == "executed":
-                    payment.execute(batch_id, state.ctx, state.ledger)
-                    state.invalidate()
-                    save_state(state)
+            settle_batch(state, batch_id)
             return {"status": batch["status"]}
 
     @app.get("/api/log")
