@@ -234,9 +234,16 @@ class JiniusClient:
         return resp.json()
 
 
+class EmptyInDemo(LookupError):
+    """Demo mode only: the live environment answered but has no payable invoices (the Jinius
+    Integration Environment starts empty and only a supplier can issue invoices). The chain moves
+    on to the stub; the feed shows both the real LIVE call and the MOCK answer."""
+
+
 class JiniusLiveSource:
     """Jinius Integrations API (origin LIVE). Without JINIUS_CLIENT_ID / _SECRET in .env it raises
-    NotConfigured before any call, so the chain moves on to the stub and the feed shows nothing."""
+    NotConfigured before any call, so the chain moves on to the stub and the feed shows nothing.
+    In prod an empty answer is an empty day; in demo it falls through to the stub (EmptyInDemo)."""
     name, origin = "jinius_live", "LIVE"
     logs_own_calls = True            # JiniusClient writes each HTTP call to the feed itself
 
@@ -257,4 +264,7 @@ class JiniusLiveSource:
             if page >= pages:
                 break
             page += 1
-        return to_guard(docs, self.ctx, self.origin)
+        invoices = to_guard(docs, self.ctx, self.origin)
+        if not invoices and self.settings.mode == "demo":
+            raise EmptyInDemo(f"the Jinius environment has no payable invoices ({len(docs)} documents)")
+        return invoices

@@ -243,8 +243,8 @@ def test_feed_shows_jinius_attempts_with_origin(day, tmp_path):
 class FakeJinius:
     """Integration API double: /oauth/token and two pages of /v3/invoices/payable."""
 
-    def __init__(self, ctx, fail_first_get_with=None, token_status=200):
-        self.ctx, self.calls, self.tokens = ctx, [], 0
+    def __init__(self, ctx, fail_first_get_with=None, token_status=200, empty=False):
+        self.ctx, self.calls, self.tokens, self.empty = ctx, [], 0, empty
         self.fail_first_get_with, self.token_status = fail_first_get_with, token_status
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
@@ -260,14 +260,18 @@ class FakeJinius:
                 status, self.fail_first_get_with = self.fail_first_get_with, None
                 return httpx.Response(status, json={"StatusCode": "Unauthenticated", "Detail": "expired"})
             page = int(parse_qs(u.query)["page"][0])
+            if self.empty:                    # a fresh Integration Environment: nothing issued yet
+                return httpx.Response(200, json={"documents": [], "pageResponse": {
+                    "currentPage": 1, "totalPages": 1, "totalItems": 0}})
             docs = [doc(ctx=self.ctx, no=f"NCR-9{page}", i=f"live-{page}")]
             return httpx.Response(200, json={"documents": docs,
                                              "pageResponse": {"currentPage": page, "totalPages": 2, "totalItems": 2}})
         return httpx.Response(404)
 
 
-def live(ctx, bank, log=None, clock=None):
-    s = Settings(jinius_client_id="cid", jinius_client_secret="sec", jinius_api_base=BASE, jinius_page_size=1)
+def live(ctx, bank, log=None, clock=None, mode="demo"):
+    s = Settings(jinius_client_id="cid", jinius_client_secret="sec", jinius_api_base=BASE, jinius_page_size=1,
+                 mode=mode)
     return JiniusLiveSource(ctx, s, httpx.Client(transport=httpx.MockTransport(bank)), clock or FakeClock(), log)
 
 
@@ -311,3 +315,14 @@ def test_credentials_never_reach_the_feed_or_repr(ctx):
     s = Settings(jinius_client_id="cid", jinius_client_secret="sec")
     assert "sec" not in repr(s) and "cid" not in repr(s)
     assert "sec" not in json.dumps(log.recent()) and "tok1" not in json.dumps(log.recent())
+
+
+def test_empty_live_environment_falls_back_to_the_stub_in_demo_only(ctx):
+    log = ApiLog(FakeClock())
+    invoices, used = chain([live(ctx, FakeJinius(ctx, empty=True), log), JiniusStubSource(ctx)], DAY, log)
+    assert used.name == "jinius_stub" and {i["origin"] for i in invoices} == {"MOCK"}
+    # the real call stays visible as LIVE, the stub answer as MOCK
+    assert [(e["path"], e["status"], e["origin"]) for e in reversed(log.recent())] == [
+        ("/oauth/token", 200, "LIVE"), ("/v3/invoices/payable", 200, "LIVE"), ("/v3/invoices/payable", 200, "MOCK")]
+    prod, used = chain([live(ctx, FakeJinius(ctx, empty=True), mode="prod"), JiniusStubSource(ctx)], DAY)
+    assert used.name == "jinius_live" and prod == []      # in prod an empty day is never filled with stub data
