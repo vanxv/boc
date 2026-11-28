@@ -43,7 +43,8 @@ def test_live_fails_stub_answers_with_mock_origin(day):
     assert used.name == "jinius_stub" and invoices
     assert {i["origin"] for i in invoices} == {"MOCK"} and {i["channel"] for i in invoices} == {"jinius"}
     events = list(reversed(log.recent()))
-    assert [(e["origin"], e["status"]) for e in events] == [("LIVE", 501), ("MOCK", 200)]
+    # the live source is not implemented, so it made no call and must not appear as LIVE
+    assert [(e["origin"], e["status"]) for e in events] == [("MOCK", 200)]
     assert all(e["service"] == "Jinius" for e in events)
 
 
@@ -113,4 +114,21 @@ def test_day_is_unchanged_by_the_move(day):
 def test_feed_shows_jinius_attempts_with_origin(day, tmp_path):
     c = TestClient(create_app(Settings(state_dir=tmp_path), FakeClock()))
     events = list(reversed(c.get("/api/log").json()))
-    assert [(e["service"], e["origin"], e["status"]) for e in events] == [("Jinius", "LIVE", 501), ("Jinius", "MOCK", 200)]
+    assert [(e["service"], e["origin"], e["status"]) for e in events] == [("Jinius", "MOCK", 200)]
+    assert not any(e["origin"] == "LIVE" and e["service"] == "Jinius" for e in events)
+
+
+def test_real_live_failure_is_still_shown_in_feed(day):
+    """A live source that really tried and failed (network, 5xx) stays visible as LIVE 503."""
+    ctx, _ = day
+
+    class BrokenLive:
+        name, origin = "broken_live", "LIVE"
+
+        def fetch(self, pay_day):
+            raise ConnectionError("connection refused")
+
+    log = ApiLog(FakeClock())
+    _, used = chain([BrokenLive(), JiniusStubSource(ROOT, ctx.suppliers)], DAY, log)
+    assert used.name == "jinius_stub"
+    assert [(e["origin"], e["status"]) for e in reversed(log.recent())] == [("LIVE", 503), ("MOCK", 200)]
