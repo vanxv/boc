@@ -15,8 +15,8 @@ def is_valid(iban: str) -> bool:
     s = normalize(iban)
     if len(s) < 15 or len(s) > 34 or not s[:2].isalpha() or not s[2:4].isdigit() or not (s.isascii() and s.isalnum()):
         return False
-    # Design highlight: the full ISO 13616 mod-97 check (letters -> base-36 numbers). It catches
-    # every single mistyped character before any signal runs.
+    # Full ISO 13616 mod-97 check (letters -> base-36 numbers): any single mistyped character is
+    # caught here, before a signal ever sees the IBAN.
     digits = "".join(str(int(ch, 36)) for ch in s[4:] + s[:4])
     return int(digits) % 97 == 1
 

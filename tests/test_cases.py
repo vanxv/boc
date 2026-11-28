@@ -1,8 +1,8 @@
 """Cases from the brief: red, green, yellow (legitimate bank change), new supplier,
 plus false positives and fail-closed.
 
-Design highlight: the suite covers not only the happy paths but false positives, fail-closed
-behaviour and lost-response idempotency, the failure modes that matter most in payments."""
+Beyond the happy paths: false positives, fail-closed behaviour and lost responses, the failure
+modes that matter in payments."""
 import copy
 import sys
 

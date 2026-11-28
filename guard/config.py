@@ -1,8 +1,7 @@
 """Check settings. The values match the config.yaml block in BRIEF.md.
 
-Design highlight: every weight and threshold lives in this one declarative table, so tuning the
-risk model is a config change, not a code change. make_config() deep-copies the defaults, so an
-override made in one test or request can never leak into another."""
+Every weight and threshold lives in this table, so the risk model is tuned here without touching
+code. make_config() deep-copies the defaults, so an override never leaks between tests or requests."""
 from __future__ import annotations
 
 import copy

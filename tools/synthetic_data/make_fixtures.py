@@ -14,8 +14,8 @@ What it creates:
 
 Run: .venv/bin/python tools/synthetic_data/make_fixtures.py
 
-Design highlight: fully deterministic. Fixed data plus reportlab's invariant mode give byte-identical
-PDFs on every run, so the tests and the live demo always see exactly the same day.
+Fixed data plus reportlab's invariant mode give byte-identical PDFs on every run, so the tests
+and the live demo always see exactly the same day.
 """
 from __future__ import annotations
 

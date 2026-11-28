@@ -17,8 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class Context:
     """Everything the signals need to check one invoice.
 
-    Design highlight: signals receive all of their inputs explicitly through this one object,
-    with no hidden global state, so every check can be tested with a hand-built Context.
+    Signals get all their inputs through this object and there is no global state, so any check
+    can be tested with a hand-built Context.
     """
     client_id: str
     pay_day: date

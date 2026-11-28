@@ -7,8 +7,8 @@ MOCK: the Jinius test environment has no data on other clients, so ctx.network c
 data/mock/network_payments.json. The result is tagged origin="MOCK" and the UI shows a
 "MOCK" badge. Names of other clients are never exposed, only counts.
 
-Design highlight: privacy by construction. The signal returns aggregate counts and dates only,
-so cross-client intelligence protects every client without leaking any client's data.
+Only aggregate counts and dates leave this signal, so it protects every client without
+revealing anything about any of them.
 """
 from __future__ import annotations
 
@@ -29,8 +29,8 @@ def network(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
             and p["client_id"] != ctx.client_id
             and since <= date.fromisoformat(p["date"]) <= ctx.pay_day]
     # Payments to the same supplier at other clients are normal and are not counted.
-    # Design highlight: this exclusion is what keeps a legitimate bank change (the supplier's
-    # new IBAN, already used by its other customers) from being mistaken for a mule account.
+    # This is what keeps a legitimate bank change (the supplier's new IBAN, already used by its
+    # other customers) from being mistaken for a mule account.
     own = (invoice.get("supplier_name") or "").strip().lower()
     other = [p for p in hits if (p.get("supplier_name") or "").strip().lower() != own]
     clients = {p["client_id"] for p in other}

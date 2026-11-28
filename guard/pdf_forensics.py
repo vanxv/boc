@@ -14,8 +14,8 @@ Anomalies:
 
 A template match alone is not an anomaly: after a legitimate bank change the template stays the same too.
 
-Design highlight: seven independent, explainable forensic checks with no ML and no OCR. They are
-fast and deterministic, and each anomaly comes with a plain-language reason the owner can act on.
+The seven checks are independent and need no ML or OCR, so the result is deterministic, takes
+milliseconds, and every anomaly carries a plain-language reason the owner can act on.
 """
 from __future__ import annotations
 

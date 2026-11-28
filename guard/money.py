@@ -1,8 +1,7 @@
 """Money: Decimal only. Floats from JSON go through str, so 0.1 + 0.2 errors never creep in.
 
-Design highlight: this one tiny module owns all money arithmetic (Decimal end to end,
-ROUND_HALF_UP to the cent), so amounts in scoring, the UI and the pain.001 XML can never
-disagree by a rounding error."""
+All money arithmetic goes through this module (Decimal end to end, ROUND_HALF_UP to the cent),
+which is why scoring, the UI and the pain.001 XML always agree to the cent."""
 from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal

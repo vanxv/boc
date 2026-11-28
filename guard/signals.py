@@ -1,7 +1,7 @@
 """Signals from payment history and the email. One interface: check(invoice, ctx, cfg) -> SignalResult.
 
-Design highlight: every signal has the same signature and returns the same small result type, so
-a new check is one function plus one entry in risk.SIGNALS, with no change to the scoring engine.
+Because every signal has this shape, a new check is one function plus one entry in risk.SIGNALS;
+the scoring engine stays untouched.
 """
 from __future__ import annotations
 
@@ -105,8 +105,8 @@ def iban_context(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
 def atypical_amount(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
     """Amount above factor x the median of the last N payments to the supplier (weight 15).
 
-    Design highlight: the median, not the mean, so one unusually large past invoice cannot raise
-    the bar and hide an inflated one.
+    The median rather than the mean: one unusually large past invoice cannot raise the bar and hide
+    an inflated one.
     """
     c = cfg["signals"]["atypical_amount"]
     hist = sorted(ctx.supplier_history(invoice["supplier_id"]), key=lambda p: p["date"])[-c["last_n"]:]

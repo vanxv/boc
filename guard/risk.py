@@ -7,9 +7,8 @@ red     >= red_from             -> stopped before payment
 Floors (never green): a new IBAN for a known supplier, a supplier with no history, a failed
 signal (fail-closed). A duplicate is a separate rule: always red.
 
-Design highlight: fail-closed by design. If a check crashes, is disabled or cannot run, the
-invoice can only become stricter, never greener. Explainability is built in: every decision
-comes with one human-readable line of the facts behind it.
+A check that crashes, is disabled or cannot run can only make an invoice stricter, never greener.
+Every decision comes with one human-readable line of the facts behind it.
 """
 from __future__ import annotations
 
@@ -80,7 +79,7 @@ def _run(name: str, invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
     try:
         return SIGNALS[name](invoice, ctx, cfg)
     except Exception as exc:  # the signal crashed -> fail-closed, the error goes to the journal
-        # Design highlight: one broken check can never take down the whole assessment or let an invoice through.
+        # A broken check neither stops the assessment nor lets the invoice through.
         return SignalResult(name, False, error=f"{type(exc).__name__}: {exc}")
 
 

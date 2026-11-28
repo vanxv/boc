@@ -4,9 +4,8 @@ Two distinct mechanisms (do not confuse them):
   * invoice duplicate: the stable document identity (buyer + supplier + number), see signals.duplicate;
   * repeated execution of a transfer: batch_id and EndToEndId, see Ledger.
 
-Design highlight: zero trust in the client. Every id is re-assessed on the server at the moment
-of payment, so a tampered or stale browser can never push a red or yellow invoice into a
-payment file.
+Every id is re-assessed on the server at the moment of payment, so a tampered or stale browser
+cannot get a red or yellow invoice into a payment file.
 """
 from __future__ import annotations
 
@@ -24,8 +23,7 @@ from .signals import iban_key
 PENDING, PAID, UNPAID, UNKNOWN, CANCELLED = "pending", "paid", "unpaid", "unknown", "cancelled"
 # unknown: the submission was not confirmed (timeout, dropped connection). The money may have left, so we do
 # not resend until a human reconciles with 1bank. There is no automatic unknown -> unpaid transition.
-# Design highlight: this is the correct way to treat an ambiguous outcome in payments: fail safe
-# and never risk a double payment.
+# An ambiguous outcome is therefore never retried automatically, which rules out a double payment.
 
 # Only Jinius invoices are paid through Jinius Remittance. PDF invoices from email are paid by the owner
 # in 1bank (where VoP also applies), until Jinius confirms that Remittance can pay suppliers outside the platform.
@@ -57,8 +55,8 @@ def doc_in_flight(inv: dict, ctx: Context, ledger: "Ledger") -> bool:
 class Ledger:
     """payment_status by document key, plus the journal. Stored separately from risk_level.
 
-    Design highlight: risk (what we think of the invoice) and payment status (what happened to the
-    money) are kept apart, so re-scoring can never silently change the state of a payment.
+    Risk (what we think of the invoice) and payment status (what happened to the money) are kept
+    apart on purpose: re-scoring an invoice never touches the state of a payment.
     """
     status: dict[tuple, str] = field(default_factory=dict)
     batches: dict[str, dict] = field(default_factory=dict)
@@ -73,8 +71,8 @@ def confirm_by_call(ctx: Context, inv: dict, ledger: Ledger) -> None:
     """The "Confirmed by phone" action: the IBAN becomes a reference IBAN. Clears only the warnings about
     payment details (new IBAN, first payment); PDF, network, duplicates and amount are checked as before.
 
-    Design highlight: a phone call vouches for the account, not for the document, so a forged PDF
-    is still caught after the IBAN has been confirmed.
+    A call vouches for the account, not for the document: a forged PDF is still caught after the
+    IBAN has been confirmed.
     """
     sup = ctx.suppliers[inv["supplier_id"]]
     sup.setdefault("confirmed_ibans", []).append(inv["iban"])
@@ -90,8 +88,7 @@ def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = Non
     POST /api/pay was lost (timeout, dropped connection), the client retries with THE SAME request_id or
     calls lookup_request(): the retry returns the stored result and no second batch is created.
 
-    Design highlight: textbook idempotency. A flaky network can at worst cost a retry, never a
-    double payment.
+    So a flaky network can cost at most a retry, never a second payment.
     """
     if request_id and request_id in ledger.requests:
         return ledger.requests[request_id]
@@ -110,8 +107,8 @@ def lookup_request(request_id: str, ledger: Ledger) -> dict | None:
 def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = None) -> dict:
     by_id = {x["id"]: x for x in ctx.today}
     accepted, rejected = [], []
-    # Design highlight: each gate below is independent and every rejection carries a
-    # machine-readable reason, so the UI can tell the owner exactly why an invoice was held back.
+    # Each gate is independent and every rejection carries a machine-readable reason, which the UI
+    # turns into the exact explanation of why an invoice was held back.
     for i in dict.fromkeys(ids):  # collapse duplicates within the request
         inv = by_id.get(i)
         if inv is None:
@@ -213,8 +210,8 @@ def record_history(ctx: Context, inv: dict, when: str | None) -> None:
 def build_pain001(invoices: list[dict], ctx: Context, batch_id: str) -> str:
     """pain.001: amounts as Decimal only; CtrlSum is the exact sum of the transactions; EndToEndId is unique.
 
-    Design highlight: the ISO 20022 XML is built with ElementTree, not string templates, so a
-    supplier name containing &, < or quotes can never break the file or inject into it.
+    Built with ElementTree rather than string templates, so a supplier name with &, < or quotes is
+    escaped and cannot break the file or inject into it.
     """
     total = sum((D(x["amount"]) for x in invoices), Decimal("0"))
     ET.register_namespace("", NS)
