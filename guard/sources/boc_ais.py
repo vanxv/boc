@@ -222,9 +222,12 @@ class BocSandboxAIS:
         self.save_session(session)
         return sid
 
-    def authorize_url(self, subscription_id: str, state: str) -> str:
+    def authorize_url(self, subscription_id: str, state: str | None = None) -> str:
+        """`state` is optional: the BoC sandbox rejects it (redirects back with error=badstate)."""
         q = {"response_type": "code", "redirect_uri": self.cfg.boc_redirect_uri, "scope": self.cfg.boc_scope_user,
-             "client_id": self.cfg.boc_client_id, "subscriptionid": subscription_id, "state": state}
+             "client_id": self.cfg.boc_client_id, "subscriptionid": subscription_id}
+        if state:
+            q["state"] = state
         return f"{self.cfg.boc_authorize_url}?{urlencode(q)}"
 
     def exchange_code(self, code: str) -> None:
@@ -239,10 +242,11 @@ class BocSandboxAIS:
         sid = session["subscription_id"]
         path = f"/v1/subscriptions/{sid}"
         tpl = "/v1/subscriptions/{subscriptionId}"
-        # Per the bank docs, GET and PATCH subscription use the SECOND (user) token, not the app token.
-        got = self._send("GET", tpl, path, headers=self._headers(self.user_token()))
+        # Token use as in the bank's own Postman samples (Sandbox samples.zip): GET subscription takes the
+        # app token, PATCH (activation) takes the user token from the consent code exchange.
+        got = self._send("GET", tpl, path, headers=self._headers(self.app_token()))
         if got.status_code == 401:
-            got = self._send("GET", tpl, path, headers=self._headers(self.user_token(force=True)))
+            got = self._send("GET", tpl, path, headers=self._headers(self.app_token(force=True)))
         if got.status_code != 200:
             raise self._fail(got, "get subscription")
         cur = got.json()
@@ -261,8 +265,8 @@ class BocSandboxAIS:
         sid = self.load_session().get("subscription_id")
         if not sid:
             raise _Unavailable("not set up")
-        for attempt in (0, 1):
-            token = self.user_token(force=attempt == 1)
+        for attempt in (0, 1):    # Accounts, balance and statement use the APP token plus the subscriptionId header
+            token = self.app_token(force=attempt == 1)
             resp = self._send("GET", template, path, headers=self._headers(token, sid), params=params)
             if resp.status_code != 401:
                 break
@@ -324,14 +328,19 @@ class BocSandboxAIS:
 
 # ---------------------------------------------------------------- CLI
 
-def _code_from_input(text: str, expected_state: str) -> str:
-    """Accept the whole redirect URL or just the code. Verify `state` when it is present."""
+def _code_from_input(text: str, expected_state: str | None = None) -> str:
+    """Accept the whole redirect URL or just the code. Verify `state` only if we sent one."""
     text = text.strip()
-    if "code=" not in text:
+    if "=" not in text:
         return text
     q = parse_qs(urlparse(text).query)
+    if q.get("error"):
+        raise BocError(f"the bank redirected with error={q['error'][0]}, no authorization code was issued; "
+                       "run setup again")
+    if "code" not in q:
+        raise BocError("the pasted address has no code= parameter; paste the full address of the redirect page")
     got = (q.get("state") or [None])[0]
-    if got is not None and not secrets.compare_digest(got, expected_state):
+    if expected_state and got is not None and not secrets.compare_digest(got, expected_state):
         raise BocError("state mismatch: the redirect does not belong to this setup run")
     return q["code"][0]
 
@@ -347,11 +356,10 @@ def setup(settings: Settings | None = None, ask=input, out=print, http: httpx.Cl
         boc = BocSandboxAIS(client, settings, clock, ApiLog(clock), Recorder(settings.replay_dir))
         out("1-2. app token and subscription ...")
         sid = boc.create_subscription()
-        state = secrets.token_urlsafe(16)
-        out("3. Open this URL, sign in with the sandbox test user and give consent:")
-        out(boc.authorize_url(sid, state))
+        out("3. Open this URL, sign in with the sandbox test user, tick an account and give consent:")
+        out(boc.authorize_url(sid))
         out("Then paste the full address of the page you land on (it contains code=...):")
-        boc.exchange_code(_code_from_input(ask("> "), state))
+        boc.exchange_code(_code_from_input(ask("> ")))
         out("5. activating the subscription ...")
         boc.activate_subscription()
         out("6. checking accounts ...")

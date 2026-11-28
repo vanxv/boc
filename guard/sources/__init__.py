@@ -1,7 +1,8 @@
 """Where invoices come from, kept apart from the checks.
 
-chain() tries sources in order and returns the first that answers; every attempt goes to the
-call feed. load_day() builds the payment day: Jinius invoices (live, else the stub) plus PDF
+chain() tries sources in order and returns the first that answers. Every attempt that actually
+made a call goes to the call feed; a source that is not implemented yet (NotImplementedError)
+made no call and is not shown there, so the feed never claims a LIVE call that did not happen. load_day() builds the payment day: Jinius invoices (live, else the stub) plus PDF
 invoices from the mailbox. A live Jinius connection replaces one module, nothing else.
 """
 from __future__ import annotations
@@ -37,8 +38,11 @@ def chain(sources: list[InvoiceSource], pay_day: date, apilog: ApiLog | None = N
         start = clock.now() if clock else None
         try:
             invoices = src.fetch(pay_day)
-        except Exception as exc:  # any failure moves on to the next source
-            _log(apilog, clock, start, 501 if isinstance(exc, NotImplementedError) else 503, src.origin)
+        except NotImplementedError as exc:  # no call was made: nothing to show in the feed
+            reasons.append(f"{src.name}: {exc}")
+            continue
+        except Exception as exc:  # a real attempt failed: show it, then move on to the next source
+            _log(apilog, clock, start, 503, src.origin)
             reasons.append(f"{src.name}: {exc}")
             continue
         _log(apilog, clock, start, 200, src.origin)

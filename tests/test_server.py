@@ -194,7 +194,8 @@ def test_demo_reset_and_prod_forbidden(day, clock, ids, tmp_path):
 
 
 def test_log_has_only_startup_source_attempts_and_placeholder_page(client):
-    assert [(e["service"], e["path"]) for e in client.get("/api/log").json()] == [("Jinius", "/invoices")] * 2
+    # only the Jinius stub answered at startup; the unimplemented live source made no call
+    assert [(e["service"], e["path"], e["origin"]) for e in client.get("/api/log").json()] == [("Jinius", "/invoices", "MOCK")]
     assert client.get("/").status_code == 200
 
 

@@ -76,14 +76,14 @@ def env(tmp_path):
     return bank, clock, settings, log, boc
 
 
-def run_setup(env, tamper_state=False):
+def run_setup(env):
     bank, clock, settings, log, boc = env
     printed: list[str] = []
 
     def ask(_):
         url = next(x for x in printed if "oauth2/authorize" in x)
-        state = parse_qs(urlparse(url).query)["state"][0]
-        return f"http://localhost:8000/boc/callback?code=the-code&state={'bad' if tamper_state else state}"
+        assert "state" not in parse_qs(urlparse(url).query)     # the sandbox answers error=badstate to it
+        return "http://localhost:8000/boc/callback?code=the-code"
 
     setup(settings, ask=ask, out=printed.append, http=boc.http, clock=clock)
     return printed
@@ -98,7 +98,8 @@ def test_full_flow_and_headers(env):
     sub_calls = [c for c in bank.calls if c.url.path.endswith("/subscriptions/sub-1")]
     assert [c.method for c in sub_calls] == ["GET", "PATCH"]
     create = next(c for c in bank.calls if c.url.path.endswith("/subscriptions") and c.method == "POST")
-    assert {c.headers["authorization"] for c in sub_calls} != {create.headers["authorization"]}  # user token, not app token
+    assert sub_calls[0].headers["authorization"] == create.headers["authorization"]      # GET: app token
+    assert sub_calls[1].headers["authorization"] != create.headers["authorization"]      # PATCH: user token
     assert all(b"redirect_uri" not in c.content for c in bank.calls if c.url.path.endswith("/token"))
     assert boc.accounts().origin == "LIVE"
     st = boc.statement()
@@ -113,9 +114,19 @@ def test_full_flow_and_headers(env):
     assert {e["origin"] for e in log.recent(200)} == {"LIVE"}
 
 
-def test_state_mismatch_and_missing_consent(env):
+def test_redirect_with_error_or_without_code_is_a_clear_error():
+    from guard.sources.boc_ais import _code_from_input
+    with pytest.raises(BocError, match="error=badstate"):
+        _code_from_input("http://localhost:8000/boc/callback?state=x&error=badstate")
+    with pytest.raises(BocError, match="no code="):
+        _code_from_input("http://localhost:8000/boc/callback?foo=bar")
+    assert _code_from_input("http://localhost:8000/boc/callback?code=abc") == "abc"
+    assert _code_from_input("  abc  ") == "abc"
     with pytest.raises(BocError, match="state mismatch"):
-        run_setup(env, tamper_state=True)
+        _code_from_input("http://x/?code=abc&state=other", expected_state="mine")
+
+
+def test_missing_consent_is_reported(env):
     env[0].consent = False
     with pytest.raises(BocError, match="consent"):
         run_setup(env)
@@ -130,12 +141,14 @@ def test_app_token_is_refreshed_before_expiry(env):
     assert second != first and bank.tokens == 2
 
 
-def test_expired_user_token_refreshes_and_401_after_refresh_fails(env):
+def test_expired_app_token_refreshes_and_401_after_refresh_fails(env):
     bank, clock, settings, log, boc = env
     run_setup(env)
+    before = sum(b"grant_type=client_credentials" in c.content for c in bank.calls if c.url.path.endswith("/token"))
     clock.advance(3600)
     assert boc.accounts().origin == "LIVE"
-    assert any(b"grant_type=refresh_token" in c.content for c in bank.calls if c.url.path.endswith("/token"))
+    after = sum(b"grant_type=client_credentials" in c.content for c in bank.calls if c.url.path.endswith("/token"))
+    assert after == before + 1                                  # data calls ride on a fresh app token
     bank.reject_data = True
     with pytest.raises(BocError, match="unauthorized after token refresh"):
         boc.accounts()
