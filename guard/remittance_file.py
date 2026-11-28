@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from xml.etree import ElementTree as ET
+from zoneinfo import ZoneInfo
 
 from . import iban as ib
 from .data import Context
@@ -32,6 +33,7 @@ from .money import D, fmt
 NS = "urn:iso:std:iso:20022:tech:xsd:pain.001.001.03"
 FORMATS = ("json", "xml")
 MAX_REF = 35
+LOCAL = ZoneInfo("Europe/Nicosia")   # file times and the execution date are the payer's local ones
 _NOT_NAME = {"LTD", "LIMITED", "LLC", "PLC", "CO", "AND", "&", "OF", "THE"}
 _MONEY = re.compile(r'"@@money:(-?\d+\.\d{2})@@"')
 TAX_KEYS = (("tin", "taxIdentificationNumber"), ("vat_number", "vatNumber"),
@@ -105,6 +107,8 @@ def build(invoices: list[dict], ctx: Context, advice_id: str, created: datetime,
           attempt: int = 1, execution: date | None = None) -> RemittanceFile:
     if kind not in FORMATS:
         raise ValueError(f"remittance format must be one of {FORMATS}, got {kind!r}")
+    if created.tzinfo is not None:
+        created = created.astimezone(LOCAL)   # 22:30 UTC is already tomorrow in Nicosia
     execution = execution or max(ctx.pay_day, created.date())   # Jinius: current or future date
     payments = []
     for n, group in enumerate(_groups(invoices), start=1):

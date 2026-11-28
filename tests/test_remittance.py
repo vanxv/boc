@@ -16,7 +16,7 @@ from guard.server import create_app
 from guard.settings import Settings
 
 NS = {"p": "urn:iso:std:iso:20022:tech:xsd:pain.001.001.03"}
-NOW = datetime(2026, 11, 28, 10, 15, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 28, 8, 15, 0, tzinfo=timezone.utc)      # 10:15 in Nicosia (UTC+2)
 
 
 @pytest.fixture
@@ -332,3 +332,13 @@ def test_live_channel_is_not_available(day):
     for call in (lambda: live.submit(f), lambda: live.status("p-1"), live.reset):
         with pytest.raises(NotImplementedError, match="no Jinius API access yet"):
             call()
+
+
+def test_file_times_and_execution_date_are_nicosia_local(day):
+    """22:30 UTC is already the next day in Nicosia: an execution date in the past would be rejected."""
+    ctx, cases = day
+    late = datetime(2026, 11, 28, 22, 30, tzinfo=timezone.utc)
+    f = rf.build([cases["green_jinius_coffee"]], ctx, "B-T", late)
+    hdr = json.loads(f.content)["groupHeader"]
+    assert hdr["creationDateTime"] == "2026-11-29T00:30:00" and hdr["executionDate"] == "2026-11-29"
+    assert f.name.startswith("20261129_")
