@@ -39,6 +39,9 @@ PORT="$("$PY" -c 'from guard.settings import load_settings; print(load_settings(
 "$PY" - "$PORT" <<'PYEOF' || fail "port $PORT is already in use. Stop the other process or set GUARD_PORT=<free port>."
 import socket, sys
 s = socket.socket()
+# Like uvicorn: SO_REUSEADDR lets a fresh restart bind over TIME_WAIT leftovers of the previous
+# server, while a server that is still listening on the port is detected all the same.
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 try:
     s.bind(("127.0.0.1", int(sys.argv[1])))
 except OSError:

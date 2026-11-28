@@ -58,3 +58,22 @@ def test_missing_frontend_is_a_clear_error():
 def test_frontend_is_built_against_the_server_not_its_mock():
     """A bundle built without VITE_USE_MOCK=false shows /mock/*.json and never calls /api."""
     assert "VITE_USE_MOCK=false npm run build" in SCRIPT.read_text()
+
+
+@needs_bash
+def test_port_left_in_time_wait_by_a_stopped_server_is_free(tmp_path):
+    """Restarting right after stopping the server must work: only a listening socket means "in use"."""
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    port = srv.getsockname()[1]
+    srv.listen()
+    cli = socket.create_connection(("127.0.0.1", port))
+    conn, _ = srv.accept()
+    conn.close()                       # the server side closes first -> its end sits in TIME_WAIT
+    cli.close()
+    srv.close()
+    script = SCRIPT.read_text()
+    check = script[script.index("import socket, sys"):script.index("PYEOF", script.index("import socket, sys"))]
+    r = subprocess.run([str(ROOT / ".venv" / "bin" / "python"), "-c", check, str(port)])
+    assert r.returncode == 0
