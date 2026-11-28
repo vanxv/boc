@@ -237,7 +237,8 @@ class BocSandboxAIS:
              "client_id": self.cfg.boc_client_id, "subscriptionid": subscription_id}
         if state:
             q["state"] = state
-        return f"{self.cfg.boc_authorize_url}?{urlencode(q)}"
+        # Same shape as in the bank's docs and the team guide: redirect_uri is NOT percent-encoded.
+        return f"{self.cfg.boc_authorize_url}?" + "&".join(f"{k}={v}" for k, v in q.items())
 
     def exchange_code(self, code: str) -> None:
         # redirect_uri must equal the app's registered OAuth Redirect URL exactly (team guide, step 5).
