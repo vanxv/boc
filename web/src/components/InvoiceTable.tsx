@@ -18,6 +18,8 @@ const finished = (i: Invoice) => i.payment_status === 'paid' || i.payment_status
 export function InvoiceTable({ invoices, uncertainIds, ...controls }: { invoices: Invoice[]; uncertainIds: string[] } & DecisionControls) {
   const [filter, setFilter] = useState<RiskLevel | 'all'>('all')
   const [selectedId, select] = useState<string>()
+  const counts: Record<RiskLevel | 'all', number> = { all: invoices.length, red: 0, yellow: 0, green: 0 }
+  for (const invoice of invoices) counts[invoice.risk_level]++
   const rows = invoices.filter(i => filter === 'all' || i.risk_level === filter)
     .sort((a, b) => Number(finished(a)) - Number(finished(b)) || rank[a.risk_level] - rank[b.risk_level])
   const selected = rows.find(i => i.id === selectedId)
@@ -32,8 +34,11 @@ export function InvoiceTable({ invoices, uncertainIds, ...controls }: { invoices
       <div role="group" aria-label="Filter invoices by risk" className="mt-4 flex flex-wrap gap-1 pb-4">
         {(['all', 'red', 'yellow', 'green'] as const).map(level =>
           <button key={level} aria-pressed={filter === level} onClick={() => setFilter(level)}
-            className="cursor-pointer rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-primary aria-pressed:text-white">
+            className="group inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted aria-pressed:bg-primary aria-pressed:text-white">
             {level === 'all' ? 'All invoices' : risk[level].label}
+            <span className="inline-flex min-w-5 justify-center rounded-full bg-muted px-1.5 text-xs leading-5 tabular-nums text-foreground group-aria-pressed:bg-white/20 group-aria-pressed:text-white">
+              {counts[level]}
+            </span>
           </button>)}
       </div>
     </div>
