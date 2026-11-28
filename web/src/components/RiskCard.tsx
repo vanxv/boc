@@ -27,7 +27,7 @@ function DecisionDialog({ invoice, decision, disabled, onDecision }: DecisionCon
       </DialogDescription>
       <DialogFooter>
         <Button variant="outline" onClick={() => setOpen(false)}>Go back</Button>
-        <Button disabled={disabled} onClick={() => { setOpen(false); void onDecision(invoice, decision) }}>{confirm ? 'Confirm' : label}</Button>
+        <Button variant={confirm ? 'default' : 'destructive'} disabled={disabled} onClick={() => { setOpen(false); void onDecision(invoice, decision) }}>{confirm ? 'Confirm' : label}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>
@@ -35,7 +35,7 @@ function DecisionDialog({ invoice, decision, disabled, onDecision }: DecisionCon
 
 export function RiskCard({ invoice, ...controls }: { invoice: Invoice } & DecisionControls) {
   const { icon: Icon, color } = risk[invoice.risk_level]
-  return <section aria-label="Invoice risk assessment" className="space-y-4 rounded-lg bg-background p-5">
+  return <section aria-label="Invoice risk assessment" className="space-y-3 bg-background px-4 py-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <span className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 font-semibold ${color}`}><Icon size={17} />{titles[invoice.risk_level]}</span>
       <span className="text-sm font-medium text-muted-foreground">Checked by rules</span>
@@ -43,15 +43,15 @@ export function RiskCard({ invoice, ...controls }: { invoice: Invoice } & Decisi
     <div><h3 className="text-lg font-semibold">{invoice.supplier} · {invoice.invoice_no}</h3>
       <p className="mt-1 text-muted-foreground">{currency.format(invoice.amount)} · {invoice.channel === 'jinius' ? 'Jinius' : 'Email PDF'} · {invoice.origin} · IBAN {invoice.iban_masked}</p>
     </div>
-    <p className="text-xl font-medium leading-snug">{invoice.line}</p>
+    <p className="max-w-prose text-lg font-medium leading-snug">{invoice.line}</p>
     {invoice.uses_mock && <p><strong className="mr-2 rounded border bg-surface px-2 py-1 text-xs">MOCK</strong>Other clients' data is simulated</p>}
-    <div className="rounded-md border bg-surface px-4 py-3"><h4 className="mb-1 font-semibold">Recommendation</h4>
+    <div className="max-w-prose border-y py-3 text-base"><h4 className="mb-1 font-semibold">Recommendation</h4>
       <p>{invoice.action}</p></div>
     {invoice.anomalies.length > 0 && <div><h4 className="font-semibold">What we see in the file</h4>
       <ul className="mt-2 list-disc space-y-1 pl-5">{invoice.anomalies.map((item, index) =>
         <li key={`${item.code}-${index}`}>{item.text}{item.detail && <p className="text-muted-foreground">{item.detail}</p>}</li>)}</ul>
     </div>}
-    {invoice.risk_level === 'red' && <p className="text-muted-foreground">Red cannot be cleared here. Verify the supplier details independently.</p>}
+    {invoice.risk_level === 'red' && <p className="font-semibold text-danger">Red cannot be cleared here. Verify the supplier details independently.</p>}
     {invoice.payment_status === 'unpaid' && invoice.risk_level !== 'green' && <div className="flex flex-wrap gap-2">
       {invoice.risk_level === 'yellow' && <DecisionDialog {...controls} invoice={invoice} decision="confirm" />}
       <DecisionDialog {...controls} invoice={invoice} decision="cancel" />

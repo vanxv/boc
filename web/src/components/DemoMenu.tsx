@@ -94,8 +94,8 @@ export function DemoMenu({ disabled, resetPending, onSimulateTimeout, onReset }:
       )}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button ref={trigger} type="button" variant="outline" size="icon" className="size-9" aria-label="Demo controls" title="Demo controls">
-            <Ellipsis aria-hidden="true" />
+          <Button ref={trigger} type="button" variant="outline" size="sm" aria-label="Demo controls" title="Demo controls">
+            <Ellipsis aria-hidden="true" /><span className="hidden sm:inline">Demo controls</span>
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60" onCloseAutoFocus={event => {

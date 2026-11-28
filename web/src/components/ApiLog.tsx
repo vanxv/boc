@@ -110,14 +110,14 @@ export function ApiLog({ resetVersion }: { resetVersion: number }) {
                   <li key={key} className={cn('space-y-1.5 px-5 py-3', highlighted?.has(key) && 'bg-muted')}>
                     <div className="flex items-start justify-between gap-2">
                       <span className="text-sm font-semibold">{service === 'BoC' ? 'Bank of Cyprus' : service}</span>
-                      <time dateTime={ts} title="UTC" className="text-xs leading-5 text-muted-foreground tabular-nums">
+                      <time dateTime={ts} title="UTC" className="text-sm leading-5 text-muted-foreground tabular-nums">
                         {Number.isNaN(timestamp) ? '—' : timeFormat.format(timestamp)}
                       </time>
                     </div>
-                    <p className="text-xs leading-5 wrap-anywhere">
+                    <p className="text-sm leading-5 wrap-anywhere">
                       <span className="font-semibold">{method}</span>{' '}{path}
                     </p>
-                    <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
+                    <div className="flex flex-wrap items-center gap-2 text-sm tabular-nums">
                       <span className={cn('font-semibold', status >= 500 ? 'text-danger' : status >= 400 ? 'text-warning' : status >= 200 && status < 300 ? 'text-success' : 'text-muted-foreground')}>
                         <span className="sr-only">HTTP status </span>{status}
                       </span>
@@ -136,7 +136,7 @@ export function ApiLog({ resetVersion }: { resetVersion: number }) {
             {rows ? 'No integration activity yet.' : 'Loading integration activity…'}
           </p>
         )}
-        <ul aria-label="Activity counts by origin" className="grid shrink-0 grid-cols-2 gap-x-3 gap-y-1 border-t px-5 py-3 text-xs text-muted-foreground">
+        <ul aria-label="Activity counts by origin" className="grid shrink-0 grid-cols-2 gap-x-3 gap-y-1 border-t px-5 py-3 text-sm text-muted-foreground">
           {origins.map(({ id, label }) => (
             <li key={id} className="flex justify-between gap-1">
               {label} <span className="font-semibold text-foreground tabular-nums">{counts[id]}</span>
