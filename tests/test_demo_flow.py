@@ -57,9 +57,12 @@ def test_scenario(day, client, clock):
     assert r.status_code == 200 and pay["status"] == "submitted"
     assert pay["rejected"] == [{"id": ids["yellow_bank_change"], "reason": "channel_email_pdf_pay_in_1bank"}]
     assert [x["amount"] for x in pay["recipients"]] == [548.0]
-    assert client.get(f"/api/batches/{pay['batch_id']}").json() == {"status": "submitted"}
-    clock.advance(2)
-    assert client.get(f"/api/batches/{pay['batch_id']}").json() == {"status": "executed"}
+    assert pay["jinius_status"] == "Processing"
+    clock.advance(1)       # Jinius initiated the payment; the owner approves it in 1bank
+    assert client.get(f"/api/batches/{pay['batch_id']}").json() == {"status": "submitted", "jinius_status": "PendingApproval"}
+    assert invoice(client, jinius)["payment_status"] == "pending"
+    clock.advance(3)
+    assert client.get(f"/api/batches/{pay['batch_id']}").json() == {"status": "executed", "jinius_status": "Paid"}
     assert invoice(client, jinius)["payment_status"] == "paid"
     assert invoice(client, ids["yellow_bank_change"])["payment_status"] == "unpaid"
 

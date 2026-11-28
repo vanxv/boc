@@ -7,12 +7,21 @@ import { Card } from './ui/card'
 const statuses = {
   submitted: 'Submitted — awaiting execution.',
   executed: 'Executed.',
-  failed: 'Payment failed.',
+  partial: 'Partly paid — see the invoice statuses.',
+  failed: 'Not paid — Jinius reports the payment failed. The invoices can be paid again.',
   unknown: 'Payment outcome unknown — check in 1bank before retrying.',
   rejected: 'No invoices accepted',
 }
+// Where the batch is in Jinius Remittance while it is submitted
+const stages: Record<string, string> = {
+  Processing: 'Jinius is checking the payment file…',
+  ValidationSuccessful: 'Jinius accepted the payment file…',
+  Submitted: 'Jinius initiated the payments…',
+  PendingApproval: 'Waiting for your approval in 1bank.',
+}
 const resultTone = {
   executed: 'bg-success-background text-success',
+  partial: 'bg-warning-background text-warning',
   unknown: 'bg-warning-background text-warning',
   failed: 'bg-danger-background text-danger',
   rejected: 'bg-danger-background text-danger',
@@ -27,6 +36,10 @@ const reasons: Record<string, string> = {
   payment_status_paid: 'Already paid.',
   payment_status_unknown: 'Payment outcome unknown. Check in 1bank.',
   payment_status_cancelled: 'Cancelled by the owner.',
+  supplier_tax_ids_missing: 'Jinius needs two of the supplier tax ids (TIN, VAT, registration number).',
+  supplier_email_missing: 'Jinius needs the supplier email to send the remittance advice.',
+  debtor_account_missing: 'No Bank of Cyprus account set up to pay from.',
+  duplicate_document_in_flight: 'The same invoice is already being paid.',
 }
 
 export function BatchPayment({ invoices, batch, disabled }: {
@@ -43,7 +56,7 @@ export function BatchPayment({ invoices, batch, disabled }: {
       <PaymentDialog invoices={eligible} disabled={disabled || batch.locked} onConfirm={ids => void submit(ids)} />
     </div>
     {payment && <section aria-label="Payment result" className="space-y-2 border-t pt-3 text-sm">
-      <p role="status" className={`rounded-sm px-3 py-2 text-base font-semibold ${response ? resultTone[response.status] : batch.sending ? resultTone.submitted : resultTone.unknown}`}>{response ? statuses[response.status] : batch.sending ? 'Sending payment…' : 'Sending — outcome unknown'}</p>
+      <p role="status" className={`rounded-sm px-3 py-2 text-base font-semibold ${response ? resultTone[response.status] : batch.sending ? resultTone.submitted : resultTone.unknown}`}>{response ? (response.status === 'submitted' && response.jinius_status && stages[response.jinius_status]) || statuses[response.status] : batch.sending ? 'Sending payment…' : 'Sending — outcome unknown'}</p>
       {batch.pollError && <p>Unable to verify payment status. Checking again automatically.</p>}
       {batch.retry && <Button variant="outline" disabled={disabled || batch.sending} onClick={() => void submit(payment.ids, true)}>Send again</Button>}
       {response && <>

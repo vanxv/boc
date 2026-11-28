@@ -2,7 +2,10 @@ export type Channel = 'jinius' | 'email_pdf'
 export type Origin = 'LIVE' | 'REPLAY' | 'MOCK' | 'FIXTURE'
 export type RiskLevel = 'green' | 'yellow' | 'red'
 export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'unknown' | 'cancelled'
-export type BatchStatus = 'submitted' | 'executed' | 'failed' | 'unknown'
+export type BatchStatus = 'submitted' | 'executed' | 'partial' | 'failed' | 'unknown'
+// Jinius Remittance stage of a batch (Jinius API Technical Guide): file status, then payment status
+export type JiniusStatus = 'Processing' | 'ValidationSuccessful' | 'Submitted' | 'ValidationFailed' | 'Failed'
+  | 'PendingApproval' | 'Paid' | 'RejectedByUser' | 'DocumentValidationFailed' | 'Expired'
 export type PayResponseStatus = 'submitted' | 'unknown' | 'rejected'
 
 export interface Invoice {
@@ -13,6 +16,7 @@ export interface Invoice {
   channel: Channel
   origin: Origin
   iban_masked: string
+  iban_source?: 'invoice' | 'supplier_record' | null
   risk_level: RiskLevel
   payment_status: PaymentStatus
   score: number
@@ -36,6 +40,7 @@ export interface PayResponse {
   recipients: { supplier: string; amount: number }[]
   rejected: { id: string; reason: string }[]
   channel_origin?: Origin
+  jinius_status?: JiniusStatus | null
 }
 
 export interface LogEntry {
@@ -56,6 +61,6 @@ export interface GuardApi {
   simulateTimeout(on: boolean): Promise<void>
   pay(ids: string[], requestId: string): Promise<PayResponse>
   payLookup(requestId: string): Promise<PayResponse>
-  batchStatus(id: string): Promise<{ status: BatchStatus }>
+  batchStatus(id: string): Promise<{ status: BatchStatus; jinius_status?: JiniusStatus | null }>
   getLog(): Promise<LogEntry[]>
 }

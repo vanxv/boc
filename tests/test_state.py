@@ -60,9 +60,9 @@ def test_pay_survives_restart(tmp_path, clock, ids):
     assert len(b.app.state.guard.ledger.batches) == 1
     assert b.get(f"/api/pay/{payload['request_id']}").json() == first
     # the batch keeps its submitted_at, so it still executes on time after the restart
-    assert b.get(f"/api/batches/{first['batch_id']}").json() == {"status": "submitted"}
-    clock.advance(2)
-    assert b.get(f"/api/batches/{first['batch_id']}").json() == {"status": "executed"}
+    assert b.get(f"/api/batches/{first['batch_id']}").json()["status"] == "submitted"
+    clock.advance(4)
+    assert b.get(f"/api/batches/{first['batch_id']}").json()["status"] == "executed"
     assert inv(boot(tmp_path, clock), ids["jinius"])["payment_status"] == "paid"
 
 

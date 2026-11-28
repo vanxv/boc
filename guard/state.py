@@ -5,7 +5,7 @@ Files in the state directory:
   confirmed_ibans.json  {supplier_id: [iban, ...]}  - the only file that holds full IBANs (it is the reference)
   journal.jsonl         append-only {ts, event, ...}; IBANs masked
 
-The pain.001 XML is never stored here: it carries full IBANs and is only needed at submission time.
+The remittance file is never stored here: it carries full IBANs and is only needed at submission time.
 A corrupted file stops startup with a clear error; it is never silently reset.
 """
 from __future__ import annotations
@@ -92,11 +92,10 @@ def load_state(ctx: Context, state_dir: Path) -> Ledger:
                 raise _bad(path, f"bad batch {bid!r}")
         ledger.batches, ledger.requests = batches, requests
         by_id = {x["id"]: x for x in ctx.today}
-        for b in batches.values():
-            if b["status"] == "executed":
-                for i in b["ids"]:
-                    if i in by_id:
-                        record_history(ctx, by_id[i], b.get("submitted_at"))
+        for b in batches.values():          # executed or partly executed: replay the paid invoices
+            for i in b["ids"]:
+                if i in by_id and ledger.of(by_id[i]) == PAID:
+                    record_history(ctx, by_id[i], b.get("submitted_at"))
 
     path = state_dir / CONFIRMED
     raw = _read_json(path)
@@ -132,7 +131,7 @@ def load_state(ctx: Context, state_dir: Path) -> Ledger:
 
 
 def _public_request(result: dict) -> dict:
-    return {**result, "xml": None}   # the XML carries full IBANs
+    return {**result, "file": None, "xml": None}   # the remittance file carries full IBANs
 
 
 def save_state(ledger: Ledger, ctx: Context, state_dir: Path, now: datetime) -> None:

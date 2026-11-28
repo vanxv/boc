@@ -105,33 +105,39 @@ class AppState:
         raise api_error(404, "unknown_invoice", f"Invoice {invoice_id} not found")
 
 
-# A submitted batch with no confirmation from the channel after this many seconds becomes
-# "unknown": the money may or may not have left, so a human checks 1bank. Never resent.
+# A submitted batch that Jinius has not acknowledged (no Submitted or final status) after this many
+# seconds becomes "unknown": the money may or may not have left, so a human checks 1bank. Never resent.
+# Once Jinius has acknowledged it, PendingApproval may last until the owner approves in 1bank or
+# Jinius reports Expired: that is waiting, not a lost batch.
 STUCK_AFTER_S = 30
 
 
 def settle_batch(state: AppState, batch_id: str) -> None:
     """Ask the channel about one submitted batch and record the outcome. Call under state.lock.
 
-    executed                         → invoices paid
+    Jinius status                    → see payment.apply_status (Paid, not paid, still pending)
     channel has no record of it      → unknown (we cannot tell whether the money left)
-    no answer for STUCK_AFTER_S s    → unknown
-    channel unreachable for now      → stays submitted until the STUCK_AFTER_S limit
+    not acknowledged in STUCK_AFTER_S→ unknown
+    channel unreachable for now      → stays submitted (until STUCK_AFTER_S if never acknowledged)
     """
     batch = state.ledger.batches[batch_id]
-    if batch["status"] != "submitted":
+    if batch["status"] != payment.B_SUBMITTED:
         return
-    try:
-        channel_status = state.channel.status(batch_id)
-    except KeyError:
-        payment.mark_unknown(batch_id, state.ctx, state.ledger, reason="channel_has_no_record")
+    pid = batch.get("processing_id")
+    if not pid:      # the submit call itself never answered: only the time limit can settle it
+        st = None
+    else:
+        try:
+            st = state.channel.status(pid)
+        except KeyError:
+            payment.mark_unknown(batch_id, state.ctx, state.ledger, reason="channel_has_no_record")
+            _settled(state)
+            return
+        except (TimeoutError, ConnectionError, NotImplementedError):
+            st = None
+    if st is not None and payment.apply_status(batch_id, st, state.ctx, state.ledger):
         _settled(state)
-        return
-    except (TimeoutError, ConnectionError, NotImplementedError):
-        channel_status = "submitted"
-    if channel_status == "executed":
-        payment.execute(batch_id, state.ctx, state.ledger)
-        _settled(state)
+    if batch["status"] != payment.B_SUBMITTED or batch.get("acknowledged"):
         return
     sent = batch.get("submitted_at")
     if sent and state.clock.now() - datetime.fromisoformat(sent) > timedelta(seconds=STUCK_AFTER_S):
@@ -142,7 +148,7 @@ def settle_batch(state: AppState, batch_id: str) -> None:
 def settle_all(state: AppState) -> None:
     """Settle every submitted batch. Call under state.lock."""
     for batch_id, batch in list(state.ledger.batches.items()):
-        if batch["status"] == "submitted":
+        if batch["status"] == payment.B_SUBMITTED:
             settle_batch(state, batch_id)
 
 
@@ -214,17 +220,26 @@ def day_payload(state: AppState) -> dict:
     }
 
 
+def batch_view(batch: dict | None) -> dict:
+    """Ledger status plus the Jinius stage (Processing, PendingApproval, Paid, Failed, ...)."""
+    if batch is None:
+        return {"status": "rejected", "jinius_status": None}
+    return {"status": batch["status"], "jinius_status": (batch.get("jinius") or {}).get("stage")}
+
+
 def pay_payload(state: AppState, result: dict) -> dict:
-    """Public shape of a pay() result. The pain.001 XML never leaves the server."""
+    """Public shape of a pay() result. The remittance file never leaves the server (full IBANs)."""
     by_id = {x["id"]: x for x in state.invoices}
     per_supplier: dict[str, Decimal] = {}
     for i in result["accepted"]:
         inv = by_id[i]
         per_supplier[inv["supplier_name"]] = per_supplier.get(inv["supplier_name"], Decimal("0")) + D(inv["amount"])
     batch = state.ledger.batches.get(result["batch_id"] or "")
+    view = batch_view(batch)
     return {
         "batch_id": result["batch_id"],
         "status": "rejected" if not batch else "unknown" if batch["status"] == payment.UNKNOWN else "submitted",
+        "jinius_status": view["jinius_status"],
         "channel_origin": state.channel.origin,
         "total": money(sum(per_supplier.values(), Decimal("0"))),
         "recipients": [{"supplier": s, "amount": money(a)} for s, a in per_supplier.items()],
@@ -327,15 +342,18 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
     def pay(req: PayRequest) -> dict:
         with state.lock:
             known = req.request_id in state.ledger.requests
-            result = payment.pay(req.ids, state.ctx, state.ledger, request_id=req.request_id)
+            result = payment.pay(req.ids, state.ctx, state.ledger, request_id=req.request_id,
+                                 now=state.clock.now(), kind=settings.remittance_format)
             if not known and result["batch_id"]:
                 bid = result["batch_id"]
-                state.ledger.batches[bid]["submitted_at"] = state.clock.now().isoformat()
+                batch = state.ledger.batches[bid]
+                batch["submitted_at"] = state.clock.now().isoformat()
                 # Write the intent BEFORE calling the bank: a crash after the call must leave a
                 # pending batch on disk (settled to "unknown" on restart), never a free-to-repay invoice.
                 save_state(state)
                 try:
-                    state.channel.submit(bid, result["xml"])
+                    batch["processing_id"] = state.channel.submit(result["file"])
+                    batch["jinius"] = {"remittance": "Processing", "all_payments": "Unspecified", "stage": "Processing"}
                 except (TimeoutError, ConnectionError):
                     # The money may or may not have left. Never resend automatically: needs a human in 1bank.
                     payment.mark_unknown(bid, state.ctx, state.ledger, reason="timeout")
@@ -358,7 +376,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
             if batch is None:
                 raise api_error(404, "unknown_batch", f"Batch {batch_id} not found")
             settle_batch(state, batch_id)
-            return {"status": batch["status"]}
+            return batch_view(batch)
 
     @app.get("/api/log")
     def get_log() -> list:

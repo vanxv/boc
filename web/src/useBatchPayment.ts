@@ -79,7 +79,9 @@ function received(payment: Payment, response: PaymentResult): Payment {
   if (!response.batch_id && response.status !== 'unknown') {
     throw new Error('Incomplete batch response')
   }
-  const held = response.status === 'submitted' ? payment.held : [...new Set([...payment.held, ...accepted])]
+  // Jinius said "failed": no money moved, the invoices are payable again (the server is the authority).
+  const held = response.status === 'submitted' || response.status === 'failed'
+    ? payment.held : [...new Set([...payment.held, ...accepted])]
   const unknownIds = response.status === 'unknown'
     ? [...new Set([...(payment.unknownIds ?? []), ...accepted])]
     : payment.unknownIds
@@ -139,6 +141,17 @@ export function useBatchPayment(refresh: () => Promise<void>, begin: () => boole
           ? { ...batch, ...await api.batchStatus(batch.batch_id) }
           : await api.payLookup(current.request_id)
         if (!active || hasPendingReset(key)) return
+        if (batch && response.status === 'submitted' && response.jinius_status !== batch.jinius_status) {
+          // Still in progress, but Jinius moved to another stage (Processing -> PendingApproval): show it.
+          // Saving re-renders and restarts this poll, so stop here.
+          await navigator.locks.request(key, () => {
+            const latest = read()
+            if (active && !hasPendingReset(key) && latest?.request_id === current.request_id && unresolved(latest)) {
+              save(received(latest, response))
+            }
+          })
+          return
+        }
         if (!batch || response.status !== 'submitted') {
           const updated = await navigator.locks.request(key, () => {
             if (!active || hasPendingReset(key)) return false

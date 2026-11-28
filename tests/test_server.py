@@ -168,12 +168,12 @@ def test_get_pay_known_and_unknown(client, ids):
 
 def test_batch_executes_after_delay(client, clock, ids):
     batch = client.post("/api/pay", json={"ids": [ids["jinius"]], "request_id": rid()}).json()["batch_id"]
-    assert client.get(f"/api/batches/{batch}").json() == {"status": "submitted"}
+    assert client.get(f"/api/batches/{batch}").json() == {"status": "submitted", "jinius_status": "Processing"}
     assert invoices(client)[ids["jinius"]]["payment_status"] == "pending"
     clock.advance(1)
-    assert client.get(f"/api/batches/{batch}").json() == {"status": "submitted"}
-    clock.advance(1)
-    assert client.get(f"/api/batches/{batch}").json() == {"status": "executed"}
+    assert client.get(f"/api/batches/{batch}").json() == {"status": "submitted", "jinius_status": "PendingApproval"}
+    clock.advance(3)
+    assert client.get(f"/api/batches/{batch}").json() == {"status": "executed", "jinius_status": "Paid"}
     assert invoices(client)[ids["jinius"]]["payment_status"] == "paid"
     r = client.get("/api/batches/B-nope")
     assert r.status_code == 404 and err(r) == "unknown_batch"
@@ -247,9 +247,9 @@ def test_pending_state_is_on_disk_before_the_channel_is_called(day, clock, tmp_p
     seen = {}
 
     class Spy(MockRemittance):
-        def submit(self, bid, xml):
+        def submit(self, file):
             seen["ledger"] = json.loads((tmp_path / store.LEDGER).read_text())
-            return super().submit(bid, xml)
+            return super().submit(file)
 
     app = create_app(Settings(state_dir=tmp_path), clock,
                      channel=Spy(tmp_path, clock, None, False))

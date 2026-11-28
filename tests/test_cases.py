@@ -181,7 +181,7 @@ def test_backend_rejects_red_even_if_id_sent(day):
     assert res["accepted"] == [inv["green_normal"]["id"]]
     assert {r["id"]: r["reason"] for r in res["rejected"]} == {inv["red_forgery"]["id"]: "risk_red",
                                                                "NOPE": "unknown_invoice"}
-    assert "LT69" not in res["xml"] and "Kyriakou" not in res["xml"]
+    assert "LT69" not in res["file"].content and "Kyriakou" not in res["file"].content
 
 
 def test_pending_invoice_cannot_be_paid_twice(day):
@@ -196,11 +196,17 @@ def test_pending_invoice_cannot_be_paid_twice(day):
     assert pm.pay([gid], ctx, ledger)["rejected"][0]["reason"] == "payment_status_paid"
 
 
-def test_pain001_sum_is_exact_decimal(day):
+def test_remittance_sum_is_exact_decimal(day):
+    import json as _json
+    from datetime import datetime, timezone
+    from guard import remittance_file as rf
     ctx, inv = _fresh(day)
     invs = [{**inv["green_normal"], "id": f"X{i}", "amount": a} for i, a in enumerate([0.1, 0.2, 0.3])]
-    xml = pm.build_pain001(invs, ctx, "B-T")
-    assert "<CtrlSum>0.60</CtrlSum>" in xml.replace(f' xmlns="{pm.NS}"', "") or ">0.60<" in xml
+    now = datetime(2026, 11, 27, 9, tzinfo=timezone.utc)
+    xml = rf.build(invs, ctx, "B-T", now, "xml").content
+    assert xml.count("<CtrlSum>0.60</CtrlSum>") == 2      # GrpHdr and PmtInf
+    body = rf.build(invs, ctx, "B-T", now, "json").content
+    assert '"totalAmount":0.60' in body and _json.loads(body)["groupHeader"]["totalAmount"] == 0.6
     assert D(0.1) + D(0.2) == Decimal("0.3")
 
 
@@ -249,7 +255,7 @@ def test_pdf_invoice_is_not_sent_to_remittance(day):
     ctx, inv = _fresh(day)
     gid = inv["green_normal"]["id"]  # зелёный, но пришёл PDF из почты
     res = pm.pay([gid], ctx, pm.Ledger())
-    assert res["accepted"] == [] and res["xml"] is None
+    assert res["accepted"] == [] and res["file"] is None
     assert res["rejected"] == [{"id": gid, "reason": "channel_email_pdf_pay_in_1bank"}]
 
 
