@@ -26,6 +26,18 @@
   {
     "date": "2026-08-21",
     "client_id": "C-001",
+    "supplier_id": "S-LCS",
+    "supplier_name": "Larnaca Cleaning Supplies Ltd",
+    "iban": "CY12002001000000357000410008",
+    "amount": 196,
+    "currency": "EUR",
+    "reference": "LCS-300",
+    "status": "executed",
+    "source": "BoC statement (synthetic)"
+  },
+  {
+    "date": "2026-08-21",
+    "client_id": "C-001",
     "supplier_id": "S-TRO",
     "supplier_name": "Troodos Spring Water Ltd",
     "iban": "CY77002001000000357000410002",
@@ -68,6 +80,18 @@
     "amount": 395.2,
     "currency": "EUR",
     "reference": "LBS/2026/311",
+    "status": "executed",
+    "source": "BoC statement (synthetic)"
+  },
+  {
+    "date": "2026-08-28",
+    "client_id": "C-001",
+    "supplier_id": "S-NCR",
+    "supplier_name": "Nicosia Coffee Roasters Ltd",
+    "iban": "CY39002001000000357000410007",
+    "amount": 527,
+    "currency": "EUR",
+    "reference": "NCR-701",
     "status": "executed",
     "source": "BoC statement (synthetic)"
   },
@@ -144,6 +168,30 @@
     "source": "BoC statement (synthetic)"
   },
   {
+    "date": "2026-09-11",
+    "client_id": "C-001",
+    "supplier_id": "S-NCR",
+    "supplier_name": "Nicosia Coffee Roasters Ltd",
+    "iban": "CY39002001000000357000410007",
+    "amount": 533,
+    "currency": "EUR",
+    "reference": "NCR-703",
+    "status": "executed",
+    "source": "BoC statement (synthetic)"
+  },
+  {
+    "date": "2026-09-11",
+    "client_id": "C-001",
+    "supplier_id": "S-LCS",
+    "supplier_name": "Larnaca Cleaning Supplies Ltd",
+    "iban": "CY12002001000000357000410008",
+    "amount": 202,
+    "currency": "EUR",
+    "reference": "LCS-303",
+    "status": "executed",
+    "source": "BoC statement (synthetic)"
+  },
+  {
     "date": "2026-09-18",
     "client_id": "C-001",
     "supplier_id": "S-KYR",
@@ -216,6 +264,18 @@
     "source": "BoC statement (synthetic)"
   },
   {
+    "date": "2026-09-25",
+    "client_id": "C-001",
+    "supplier_id": "S-NCR",
+    "supplier_name": "Nicosia Coffee Roasters Ltd",
+    "iban": "CY39002001000000357000410007",
+    "amount": 539,
+    "currency": "EUR",
+    "reference": "NCR-705",
+    "status": "executed",
+    "source": "BoC statement (synthetic)"
+  },
+  {
     "date": "2026-10-02",
     "client_id": "C-001",
     "supplier_id": "S-KYR",
@@ -236,6 +296,18 @@
     "amount": 398,
     "currency": "EUR",
     "reference": "LBS/2026/316",
+    "status": "executed",
+    "source": "BoC statement (synthetic)"
+  },
+  {
+    "date": "2026-10-02",
+    "client_id": "C-001",
+    "supplier_id": "S-LCS",
+    "supplier_name": "Larnaca Cleaning Supplies Ltd",
+    "iban": "CY12002001000000357000410008",
+    "amount": 208,
+    "currency": "EUR",
+    "reference": "LCS-306",
     "status": "executed",
     "source": "BoC statement (synthetic)"
   },
@@ -284,6 +356,18 @@
     "amount": 412.6,
     "currency": "EUR",
     "reference": "LBS/2026/317",
+    "status": "executed",
+    "source": "BoC statement (synthetic)"
+  },
+  {
+    "date": "2026-10-09",
+    "client_id": "C-001",
+    "supplier_id": "S-NCR",
+    "supplier_name": "Nicosia Coffee Roasters Ltd",
+    "iban": "CY39002001000000357000410007",
+    "amount": 545,
+    "currency": "EUR",
+    "reference": "NCR-707",
     "status": "executed",
     "source": "BoC statement (synthetic)"
   },
@@ -360,6 +444,30 @@
     "source": "BoC statement (synthetic)"
   },
   {
+    "date": "2026-10-23",
+    "client_id": "C-001",
+    "supplier_id": "S-NCR",
+    "supplier_name": "Nicosia Coffee Roasters Ltd",
+    "iban": "CY39002001000000357000410007",
+    "amount": 551,
+    "currency": "EUR",
+    "reference": "NCR-709",
+    "status": "executed",
+    "source": "BoC statement (synthetic)"
+  },
+  {
+    "date": "2026-10-23",
+    "client_id": "C-001",
+    "supplier_id": "S-LCS",
+    "supplier_name": "Larnaca Cleaning Supplies Ltd",
+    "iban": "CY12002001000000357000410008",
+    "amount": 214,
+    "currency": "EUR",
+    "reference": "LCS-309",
+    "status": "executed",
+    "source": "BoC statement (synthetic)"
+  },
+  {
     "date": "2026-10-30",
     "client_id": "C-001",
     "supplier_id": "S-KYR",
@@ -432,6 +540,18 @@
     "source": "BoC statement (synthetic)"
   },
   {
+    "date": "2026-11-06",
+    "client_id": "C-001",
+    "supplier_id": "S-NCR",
+    "supplier_name": "Nicosia Coffee Roasters Ltd",
+    "iban": "CY39002001000000357000410007",
+    "amount": 557,
+    "currency": "EUR",
+    "reference": "NCR-711",
+    "status": "executed",
+    "source": "BoC statement (synthetic)"
+  },
+  {
     "date": "2026-11-13",
     "client_id": "C-001",
     "supplier_id": "S-KYR",
@@ -452,6 +572,18 @@
     "amount": 433,
     "currency": "EUR",
     "reference": "LBS/2026/322",
+    "status": "executed",
+    "source": "BoC statement (synthetic)"
+  },
+  {
+    "date": "2026-11-13",
+    "client_id": "C-001",
+    "supplier_id": "S-LCS",
+    "supplier_name": "Larnaca Cleaning Supplies Ltd",
+    "iban": "CY12002001000000357000410008",
+    "amount": 220,
+    "currency": "EUR",
+    "reference": "LCS-312",
     "status": "executed",
     "source": "BoC statement (synthetic)"
   },
@@ -500,6 +632,18 @@
     "amount": 421,
     "currency": "EUR",
     "reference": "LBS/2026/323",
+    "status": "executed",
+    "source": "BoC statement (synthetic)"
+  },
+  {
+    "date": "2026-11-20",
+    "client_id": "C-001",
+    "supplier_id": "S-NCR",
+    "supplier_name": "Nicosia Coffee Roasters Ltd",
+    "iban": "CY39002001000000357000410007",
+    "amount": 563,
+    "currency": "EUR",
+    "reference": "NCR-713",
     "status": "executed",
     "source": "BoC statement (synthetic)"
   }

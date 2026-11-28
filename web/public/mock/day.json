@@ -1,15 +1,15 @@
 {
-  "_note": "Снимок настоящего вывода guard.assess для фронтенда, пока нет сервера. origin=fixture.",
+  "_note": "Snapshot of real guard.assess output for the frontend while there is no server. origin=FIXTURE.",
   "pay_day": "2026-11-27",
   "summary": {
-    "green": 2,
+    "green": 4,
     "yellow": 2,
     "red": 1,
     "checks": 7
   },
   "jinius_counter": {
     "outside": 5,
-    "total": 5
+    "total": 7
   },
   "invoices": [
     {
@@ -20,43 +20,43 @@
       "channel": "email_pdf",
       "origin": "FIXTURE",
       "iban_masked": "LT69 … 0099",
+      "risk_level": "red",
+      "payment_status": "unpaid",
       "score": 150,
-      "line": "IBAN не совпадает с 14 прошлыми платежами этому поставщику; этот IBAN встречался у 3 других клиентов за 5 дней (MOCK); блок с IBAN набран другим шрифтом",
-      "action": "Остановлен до оплаты. Не платите, пока не проверите: позвоните поставщику по номеру из Jinius: +357 22 000 101 (не по номеру из письма). Если в банке будет «почти совпадение» или «не совпадает» — это не опечатка: не продолжайте без звонка.",
+      "line": "IBAN does not match 14 previous payments to this supplier; this IBAN was seen at 3 other clients within 5 days (MOCK); the IBAN block is set in a different font",
+      "action": "Stopped before payment. Do not pay until you verify: call the supplier on the number from Jinius: +357 22 000 101 (not the number from the email). If the bank shows \"close match\" or \"no match\", it is not a typo: do not proceed without a call.",
       "anomalies": [
         {
           "code": "iban_font",
-          "text": "блок с IBAN набран другим шрифтом",
-          "detail": "Courier 10 pt; в прошлом счёте и в остальном документе — Times-Roman 10 pt"
+          "text": "the IBAN block is set in a different font",
+          "detail": "Courier 10 pt; the previous invoice and the rest of the document use Times-Roman 10 pt"
         },
         {
           "code": "covered_text",
-          "text": "под новым IBAN в файле остался другой текст"
+          "text": "different text remains in the file under the new IBAN"
         },
         {
           "code": "white_patch",
-          "text": "реквизиты закрыты белым прямоугольником"
+          "text": "the payment details are covered by a white rectangle"
         },
         {
           "code": "template_block",
-          "text": "шаблон как в прошлом счёте поставщика, а блок реквизитов другой"
+          "text": "same template as the supplier's previous invoice, but a different payment details block"
         },
         {
           "code": "incremental",
-          "text": "файл дописан поверх исходного (версий в файле: 2)"
+          "text": "the file was appended to after the original (versions in file: 2)"
         },
         {
           "code": "producer_changed",
-          "text": "файл сделан другой программой (QuickPDF Editor 9.1), прошлые счета — Kyriakou Invoicing 3.2"
+          "text": "the file was made by a different program (QuickPDF Editor 9.1); previous invoices used Kyriakou Invoicing 3.2"
         },
         {
           "code": "mod_after_create",
-          "text": "файл изменён через 2 дня после создания"
+          "text": "the file was modified 2 days after creation"
         }
       ],
-      "uses_mock": true,
-      "risk_level": "red",
-      "payment_status": "unpaid"
+      "uses_mock": true
     },
     {
       "id": "PDF-2",
@@ -66,13 +66,13 @@
       "channel": "email_pdf",
       "origin": "FIXTURE",
       "iban_masked": "CY93 … 0005",
-      "score": 0,
-      "line": "Без сигналов по 7 проверкам",
-      "action": "Можно оплатить.",
-      "anomalies": [],
-      "uses_mock": false,
       "risk_level": "green",
-      "payment_status": "unpaid"
+      "payment_status": "unpaid",
+      "score": 0,
+      "line": "No signals across 7 checks",
+      "action": "OK to pay.",
+      "anomalies": [],
+      "uses_mock": false
     },
     {
       "id": "PDF-3",
@@ -82,13 +82,13 @@
       "channel": "email_pdf",
       "origin": "FIXTURE",
       "iban_masked": "CY97 … 0002",
-      "score": 55,
-      "line": "IBAN не совпадает с 7 прошлыми платежами этому поставщику; другой банк (Hellenic Bank); первый платёж на этот IBAN",
-      "action": "Подтвердите реквизиты перед оплатой: позвоните поставщику по номеру из Jinius: +357 25 000 102 (не по номеру из письма). Если в банке будет «почти совпадение» или «не совпадает» — это не опечатка: не продолжайте без звонка.",
-      "anomalies": [],
-      "uses_mock": false,
       "risk_level": "yellow",
-      "payment_status": "unpaid"
+      "payment_status": "unpaid",
+      "score": 55,
+      "line": "IBAN does not match 7 previous payments to this supplier; different bank (Hellenic Bank); first payment to this IBAN",
+      "action": "Confirm the payment details before paying: call the supplier on the number from Jinius: +357 25 000 102 (not the number from the email). If the bank shows \"close match\" or \"no match\", it is not a typo: do not proceed without a call.",
+      "anomalies": [],
+      "uses_mock": false
     },
     {
       "id": "PDF-4",
@@ -98,13 +98,13 @@
       "channel": "email_pdf",
       "origin": "FIXTURE",
       "iban_masked": "CY70 … 0003",
-      "score": 0,
-      "line": "Без сигналов по 7 проверкам",
-      "action": "Можно оплатить.",
-      "anomalies": [],
-      "uses_mock": false,
       "risk_level": "green",
-      "payment_status": "unpaid"
+      "payment_status": "unpaid",
+      "score": 0,
+      "line": "No signals across 7 checks",
+      "action": "OK to pay.",
+      "anomalies": [],
+      "uses_mock": false
     },
     {
       "id": "PDF-5",
@@ -114,13 +114,45 @@
       "channel": "email_pdf",
       "origin": "FIXTURE",
       "iban_masked": "CY66 … 0006",
-      "score": 10,
-      "line": "Первый платёж на этот IBAN; у этого поставщика ещё нет истории платежей",
-      "action": "Подтвердите реквизиты перед оплатой: позвоните поставщику по номеру из договора или с его сайта, не из письма.",
-      "anomalies": [],
-      "uses_mock": false,
       "risk_level": "yellow",
-      "payment_status": "unpaid"
+      "payment_status": "unpaid",
+      "score": 10,
+      "line": "First payment to this IBAN; this supplier has no payment history yet",
+      "action": "Confirm the payment details before paying: call the supplier on the number from the contract or their website, not from the email.",
+      "anomalies": [],
+      "uses_mock": false
+    },
+    {
+      "id": "JIN-6",
+      "supplier": "Nicosia Coffee Roasters Ltd",
+      "invoice_no": "NCR-715",
+      "amount": 548.0,
+      "channel": "jinius",
+      "origin": "FIXTURE",
+      "iban_masked": "CY39 … 0007",
+      "risk_level": "green",
+      "payment_status": "unpaid",
+      "score": 0,
+      "line": "No signals across 7 checks",
+      "action": "OK to pay.",
+      "anomalies": [],
+      "uses_mock": false
+    },
+    {
+      "id": "JIN-7",
+      "supplier": "Larnaca Cleaning Supplies Ltd",
+      "invoice_no": "LCS-314",
+      "amount": 214.0,
+      "channel": "jinius",
+      "origin": "FIXTURE",
+      "iban_masked": "CY12 … 0008",
+      "risk_level": "green",
+      "payment_status": "unpaid",
+      "score": 0,
+      "line": "No signals across 7 checks",
+      "action": "OK to pay.",
+      "anomalies": [],
+      "uses_mock": false
     }
   ]
 }

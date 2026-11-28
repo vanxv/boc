@@ -1,6 +1,6 @@
 {
   "origin": "MOCK",
-  "note": "Смоделированные платежи других клиентов BoC. В тестовой среде Jinius таких данных нет.",
+  "note": "Simulated payments of other BoC clients. The Jinius test environment has no such data.",
   "payments": [
     {
       "date": "2026-11-22",

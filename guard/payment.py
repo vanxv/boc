@@ -16,7 +16,13 @@ from .data import Context
 from .money import D, fmt
 from .risk import assess
 
-PENDING, PAID, UNPAID = "pending", "paid", "unpaid"
+PENDING, PAID, UNPAID, UNKNOWN, CANCELLED = "pending", "paid", "unpaid", "unknown", "cancelled"
+# unknown: отправка не подтвердилась (таймаут, обрыв). Деньги могли уйти — повторно не отправляем,
+# пока человек не сверит с 1bank. Автоматического перехода unknown → unpaid нет.
+
+# Через Jinius Remittance платим только счета Jinius. PDF-счета из почты владелец платит сам
+# в 1bank (там же сработает VoP), пока Jinius не подтвердит, что Remittance платит поставщикам вне платформы.
+REMITTANCE_CHANNELS = {"jinius"}
 NS = "urn:iso:std:iso:20022:tech:xsd:pain.001.001.03"
 
 
@@ -31,6 +37,7 @@ class Ledger:
     status: dict[tuple, str] = field(default_factory=dict)
     batches: dict[str, dict] = field(default_factory=dict)
     journal: list[dict] = field(default_factory=list)
+    requests: dict[str, dict] = field(default_factory=dict)  # request_id → ответ pay()
 
     def of(self, inv: dict) -> str:
         return self.status.get(doc_key(inv), UNPAID)
@@ -44,8 +51,29 @@ def confirm_by_call(ctx: Context, inv: dict, ledger: Ledger) -> None:
     ledger.journal.append({"event": "confirmed_by_call", "invoice": inv["id"], "iban": ib.masked(inv["iban"])})
 
 
-def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = None) -> dict:
-    """Заново оценивает каждый счёт. В файл попадают только зелёные и ещё не оплаченные/не отправленные."""
+def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = None,
+        request_id: str | None = None) -> dict:
+    """Заново оценивает каждый счёт. В файл попадают только зелёные и ещё не оплаченные/не отправленные.
+
+    request_id — ключ идемпотентности от клиента (UUID, создаётся до отправки). Если ответ на
+    POST /api/pay потерялся (таймаут, обрыв), клиент повторяет запрос с ТЕМ ЖЕ request_id или
+    спрашивает lookup_request(): повтор возвращает сохранённый результат, второй пакет не создаётся.
+    """
+    if request_id and request_id in ledger.requests:
+        return ledger.requests[request_id]
+    result = _pay(ids, ctx, ledger, batch_id)
+    if request_id:
+        ledger.requests[request_id] = result
+        ledger.journal.append({"event": "pay_request", "request_id": request_id, "batch_id": result["batch_id"]})
+    return result
+
+
+def lookup_request(request_id: str, ledger: Ledger) -> dict | None:
+    """Что стало с запросом оплаты, ответ на который клиент не получил. None — сервер его не видел."""
+    return ledger.requests.get(request_id)
+
+
+def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = None) -> dict:
     by_id = {x["id"]: x for x in ctx.today}
     accepted, rejected = [], []
     for i in dict.fromkeys(ids):  # дубли в запросе схлопываем
@@ -57,6 +85,8 @@ def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = Non
         d = assess(inv, ctx)
         if d.level != "green":
             rejected.append({"id": i, "reason": f"risk_{d.level}"}); continue
+        if inv.get("channel") not in REMITTANCE_CHANNELS:
+            rejected.append({"id": i, "reason": "channel_email_pdf_pay_in_1bank"}); continue
         accepted.append(inv)
     if not accepted:
         return {"batch_id": None, "accepted": [], "rejected": rejected, "xml": None}
@@ -67,6 +97,40 @@ def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = Non
     ledger.batches[batch_id] = {"status": "submitted", "ids": [x["id"] for x in accepted]}
     ledger.journal.append({"event": "batch_submitted", "batch_id": batch_id, "ids": [x["id"] for x in accepted]})
     return {"batch_id": batch_id, "accepted": [x["id"] for x in accepted], "rejected": rejected, "xml": xml}
+
+
+def confirm(ctx: Context, inv: dict, ledger: Ledger) -> None:
+    """Кнопка «Confirmed by phone»: только жёлтый и ещё не отправленный счёт.
+    Не для отменённых, ожидающих исполнения, оплаченных и unknown; не для красных и зелёных."""
+    status = ledger.of(inv)
+    if status != UNPAID:
+        raise ValueError(f"payment_status_{status}")
+    level = assess(inv, ctx).level
+    if level != "yellow":
+        raise ValueError(f"risk_{level}")
+    confirm_by_call(ctx, inv, ledger)
+
+
+def cancel(ctx: Context, inv: dict, ledger: Ledger) -> None:
+    """«Не платить»: владелец отказывается от красного или жёлтого счёта. Необратимо."""
+    status = ledger.of(inv)
+    if status != UNPAID:
+        raise ValueError(f"payment_status_{status}")
+    level = assess(inv, ctx).level
+    if level == "green":
+        raise ValueError("risk_green")
+    ledger.status[doc_key(inv)] = CANCELLED
+    ledger.journal.append({"event": "cancelled_by_owner", "invoice": inv["id"], "risk_level": level})
+
+
+def mark_unknown(batch_id: str, ctx: Context, ledger: Ledger, reason: str = "timeout") -> None:
+    """Отправка не подтвердилась: пакет и его счета → unknown. Повторная оплата заблокирована."""
+    b = ledger.batches[batch_id]
+    b["status"] = UNKNOWN
+    by_id = {x["id"]: x for x in ctx.today}
+    for i in b["ids"]:
+        ledger.status[doc_key(by_id[i])] = UNKNOWN
+    ledger.journal.append({"event": "batch_unknown", "batch_id": batch_id, "reason": reason, "ids": b["ids"]})
 
 
 def execute(batch_id: str, ctx: Context, ledger: Ledger) -> None:

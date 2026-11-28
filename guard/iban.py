@@ -29,7 +29,7 @@ def bank_code(iban: str) -> str:
 
 
 def bank_name(iban: str) -> str:
-    return BANK_NAMES.get((country(iban), bank_code(iban)), f"банк {bank_code(iban)}")
+    return BANK_NAMES.get((country(iban), bank_code(iban)), f"bank {bank_code(iban)}")
 
 
 def masked(iban: str) -> str:

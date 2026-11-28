@@ -67,6 +67,36 @@
       }
     },
     {
+      "id": "S-NCR",
+      "name": "Nicosia Coffee Roasters Ltd",
+      "phone": "+357 22 000 107",
+      "phone_source": "Jinius",
+      "in_jinius": true,
+      "confirmed_ibans": [
+        "CY39002001000000357000410007"
+      ],
+      "template": {
+        "body_font": "Helvetica",
+        "producer": "Jinius",
+        "creator": "Jinius"
+      }
+    },
+    {
+      "id": "S-LCS",
+      "name": "Larnaca Cleaning Supplies Ltd",
+      "phone": "+357 24 000 108",
+      "phone_source": "Jinius",
+      "in_jinius": true,
+      "confirmed_ibans": [
+        "CY12002001000000357000410008"
+      ],
+      "template": {
+        "body_font": "Helvetica",
+        "producer": "Jinius",
+        "creator": "Jinius"
+      }
+    },
+    {
       "id": "S-PAF",
       "name": "Paphos Packaging Ltd",
       "phone": null,
