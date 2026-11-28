@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Activity, CalendarDays, ShieldCheck } from 'lucide-react'
+import { CalendarDays, ShieldCheck } from 'lucide-react'
 import { api, USE_MOCK } from '@/api/client'
 import { toast } from 'sonner'
 import { Toaster } from '@/components/ui/sonner'
 import { ApiError } from '@/api/http'
 import type { Decision } from '@/components/RiskCard'
 import type { Day, Invoice } from '@/api/types'
+import { ApiLog } from '@/components/ApiLog'
 import { InvoiceTable } from '@/components/InvoiceTable'
 import { PaymentSummary } from '@/components/PaymentSummary'
 import { Card } from '@/components/ui/card'
@@ -113,12 +114,7 @@ export default function App() {
               <InvoiceTable invoices={day.invoices} uncertainIds={batch.payment && !batch.payment.response ? batch.payment.ids : []} disabled={busy || loadFailed || batch.locked} onDecision={applyDecision} /></>
             : <Card role="status" className="p-6 shadow-none">{loadFailed ? 'Invoice data is unavailable.' : 'Loading invoices…'}</Card>}
         </div>
-        <Card className="overflow-hidden shadow-none">
-          <aside aria-labelledby="activity-heading">
-            <h2 id="activity-heading" className="flex items-center gap-2 border-b px-5 py-4 text-lg font-semibold"><Activity size={19} />Integration activity</h2>
-            <p className="px-5 py-6 text-sm text-muted-foreground">The API activity feed will appear here.</p>
-          </aside>
-        </Card>
+        <ApiLog />
       </div>
     </main>
     <Toaster />
