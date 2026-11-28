@@ -426,3 +426,21 @@ def test_file_times_and_execution_date_are_nicosia_local(day):
     hdr = json.loads(f.content)["groupHeader"]
     assert hdr["creationDateTime"] == "2026-11-29T00:30:00" and hdr["executionDate"] == "2026-11-29"
     assert f.name.startswith("20261129_")
+
+
+def test_xml_names_the_creditor_account_as_jinius_requires(day):
+    """Live filevalidation answered "Creditor Name is required" until CdtrAcct/Nm was sent."""
+    ctx, cases = day
+    root = ET.fromstring(rf.build([cases["green_jinius_coffee"]], ctx, "B-T", NOW, "xml").content)
+    assert root.find(".//p:CdtrTrfTxInf/p:CdtrAcct/p:Nm", NS) is None    # wrong path guard
+    assert root.find(".//p:CdtTrfTxInf/p:CdtrAcct/p:Nm", NS).text == "Nicosia Coffee Roasters Ltd"
+
+
+def test_advice_id_is_new_after_a_demo_reset_and_stable_across_a_restart(day, clock, tmp_path, ids):
+    a = TestClient(create_app(Settings(state_dir=tmp_path), clock))
+    first = pay(a, ids["coffee"])["batch_id"]
+    b = TestClient(create_app(Settings(state_dir=tmp_path), clock))       # restart: same ledger, same salt
+    assert b.app.state.guard.ledger.salt == a.app.state.guard.ledger.salt
+    b.post("/api/demo/reset")
+    again = pay(b, ids["coffee"])["batch_id"]
+    assert again != first                    # Jinius would refuse an advice id it has already seen

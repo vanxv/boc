@@ -91,6 +91,8 @@ def load_state(ctx: Context, state_dir: Path) -> Ledger:
             if not (isinstance(b, dict) and isinstance(b.get("ids"), list) and "status" in b):
                 raise _bad(path, f"bad batch {bid!r}")
         ledger.batches, ledger.requests = batches, requests
+        if isinstance(raw.get("salt"), str) and raw["salt"]:
+            ledger.salt = raw["salt"]
         by_id = {x["id"]: x for x in ctx.today}
         for b in batches.values():          # executed or partly executed: replay the paid invoices
             for i in b["ids"]:
@@ -144,6 +146,7 @@ def save_state(ledger: Ledger, ctx: Context, state_dir: Path, now: datetime) -> 
         "status": {_key(k): v for k, v in ledger.status.items()},
         "batches": ledger.batches,
         "requests": {rid: _public_request(r) for rid, r in ledger.requests.items()},
+        "salt": ledger.salt,
     }, ensure_ascii=False, indent=2) + "\n")
 
     _write_atomic(state_dir / CONFIRMED, json.dumps(

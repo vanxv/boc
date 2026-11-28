@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import hashlib
+import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, time, timezone
 from decimal import InvalidOperation
@@ -61,6 +62,9 @@ class Ledger:
     batches: dict[str, dict] = field(default_factory=dict)
     journal: list[dict] = field(default_factory=list)
     requests: dict[str, dict] = field(default_factory=dict)  # request_id → ответ pay()
+    # Part of every remittanceAdviceId. A new ledger (first start, demo reset) gets a new salt, so
+    # the same invoices paid again after a reset never reuse an advice id Jinius has already seen.
+    salt: str = field(default_factory=lambda: secrets.token_hex(4))
 
     def of(self, inv: dict) -> str:
         return self.status.get(status_key(inv), UNPAID)
@@ -137,7 +141,8 @@ def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = No
         accepted.append(inv)
     if not accepted:
         return {"batch_id": None, "accepted": [], "rejected": rejected, "file": None}
-    base = batch_id or "B-" + hashlib.sha1("|".join(sorted(x["id"] for x in accepted)).encode()).hexdigest()[:10]
+    base = batch_id or "B-" + hashlib.sha1(
+        "|".join([ledger.salt, *sorted(x["id"] for x in accepted)]).encode()).hexdigest()[:10]
     batch_id, attempt = next_batch_id(base, ledger)
     now = now or datetime.combine(ctx.pay_day, time(9), tzinfo=timezone.utc)
     file = rf.build(accepted, ctx, batch_id, now, kind, attempt)

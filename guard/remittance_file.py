@@ -12,9 +12,8 @@ One payment per supplier and IBAN, carrying its invoices. Rules from the guide t
   * missing values are left out entirely, never sent empty;
   * file name: YYYYMMDD_BatchNo_{2-3 initials of the company name}.
 
-TO VERIFY against POST /v3/remittances/filevalidation once we have credentials: GrpHdr/NbOfTxs (the
-guide counts "groups of payments per debtor"; we send the number of transactions, one debtor) and the
-Cdtr/Id/OrgId/Othr pairs (the guide puts the key name in Id and its value in SchmeNm/Prtry).
+Checked against the live POST /v3/remittances/filevalidation (Jinius Integration Environment,
+29.11.2026): the JSON file and the XML file with CdtrAcct/Nm are ValidationSuccessful.
 """
 from __future__ import annotations
 
@@ -204,7 +203,9 @@ def _xml(payments, ctx: Context, advice_id: str, created: datetime, execution: d
                 sub(sub(othr, "SchmeNm"), "Prtry", sup[ours])
         if sup.get("email"):
             sub(sub(cdtr, "CtctDtls"), "EmailAdr", sup["email"])
-        sub(sub(sub(tx, "CdtrAcct"), "Id"), "IBAN", ib.normalize(first["iban"]))
+        acct = sub(tx, "CdtrAcct")
+        sub(sub(acct, "Id"), "IBAN", ib.normalize(first["iban"]))
+        sub(acct, "Nm", first["supplier_name"][:70])     # "Creditor Beneficiary Name": Jinius requires it
         rmt = sub(tx, "RmtInf")
         for x in group:
             strd = sub(rmt, "Strd")
