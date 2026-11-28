@@ -76,14 +76,14 @@ def env(tmp_path):
     return bank, clock, settings, log, boc
 
 
-def run_setup(env, tamper_state=False):
+def run_setup(env):
     bank, clock, settings, log, boc = env
     printed: list[str] = []
 
     def ask(_):
         url = next(x for x in printed if "oauth2/authorize" in x)
-        state = parse_qs(urlparse(url).query)["state"][0]
-        return f"http://localhost:8000/boc/callback?code=the-code&state={'bad' if tamper_state else state}"
+        assert "state" not in parse_qs(urlparse(url).query)     # the sandbox answers error=badstate to it
+        return "http://localhost:8000/boc/callback?code=the-code"
 
     setup(settings, ask=ask, out=printed.append, http=boc.http, clock=clock)
     return printed
@@ -113,9 +113,19 @@ def test_full_flow_and_headers(env):
     assert {e["origin"] for e in log.recent(200)} == {"LIVE"}
 
 
-def test_state_mismatch_and_missing_consent(env):
+def test_redirect_with_error_or_without_code_is_a_clear_error():
+    from guard.sources.boc_ais import _code_from_input
+    with pytest.raises(BocError, match="error=badstate"):
+        _code_from_input("http://localhost:8000/boc/callback?state=x&error=badstate")
+    with pytest.raises(BocError, match="no code="):
+        _code_from_input("http://localhost:8000/boc/callback?foo=bar")
+    assert _code_from_input("http://localhost:8000/boc/callback?code=abc") == "abc"
+    assert _code_from_input("  abc  ") == "abc"
     with pytest.raises(BocError, match="state mismatch"):
-        run_setup(env, tamper_state=True)
+        _code_from_input("http://x/?code=abc&state=other", expected_state="mine")
+
+
+def test_missing_consent_is_reported(env):
     env[0].consent = False
     with pytest.raises(BocError, match="consent"):
         run_setup(env)
