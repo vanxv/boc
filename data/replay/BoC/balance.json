@@ -1,0 +1,22 @@
+[
+  {
+    "bankId": "BCYPCY2N",
+    "accountId": "351012345671",
+    "accountAlias": "ANDREAS",
+    "accountType": "CURRENT",
+    "accountName": "ANDREAS MICHAEL",
+    "IBAN": "CY11002003510000000012345671",
+    "currency": "EUR",
+    "infoTimeStamp": "1511779237",
+    "balances": [
+      {
+        "amount": 50000,
+        "balanceType": "AVAILABLE"
+      },
+      {
+        "amount": 50000,
+        "balanceType": "CURRENT"
+      }
+    ]
+  }
+]
