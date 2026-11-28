@@ -53,6 +53,14 @@ export interface LogEntry {
   origin: Origin
 }
 
+export interface BankStatement {
+  origin: 'LIVE' | 'REPLAY' | 'FIXTURE'
+  used_in_decision: false
+  fetched_at: string | null
+  cached: boolean
+  rows: { date: string | null; amount: number | null; currency: string | null; reference: string; direction: string | null; source: string }[]
+}
+
 export interface GuardApi {
   getDay(): Promise<Day>
   confirm(id: string): Promise<Invoice>
@@ -63,4 +71,5 @@ export interface GuardApi {
   payLookup(requestId: string): Promise<PayResponse>
   batchStatus(id: string): Promise<{ status: BatchStatus; jinius_status?: JiniusStatus | null }>
   getLog(): Promise<LogEntry[]>
+  getStatement(): Promise<BankStatement>
 }

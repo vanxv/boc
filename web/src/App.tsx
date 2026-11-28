@@ -9,6 +9,7 @@ import type { Invoice } from '@/api/types'
 import { ApiLog } from '@/components/ApiLog'
 import { DemoMenu } from '@/components/DemoMenu'
 import { InvoiceTable } from '@/components/InvoiceTable'
+import { BankStatement } from '@/components/BankStatement'
 import { JiniusCounter } from '@/components/JiniusCounter'
 import { PaymentSummary } from '@/components/PaymentSummary'
 import { EmailDemo } from '@/components/demo/EmailDemo'
@@ -126,7 +127,7 @@ function Dashboard() {
         <div className="grid min-w-0 gap-5">
           {day && invoices ? <><PaymentSummary summary={day.summary} /><BatchPayment invoices={invoices} batch={batch} disabled={busy || loadFailed} />
               <InvoiceTable key={resetVersion} invoices={invoices} uncertainIds={batch.payment && !batch.payment.response ? batch.payment.ids : []} disabled={busy || loadFailed || batch.locked} onDecision={applyDecision} />
-              <JiniusCounter counter={day.jinius_counter} /></>
+              <JiniusCounter counter={day.jinius_counter} /><BankStatement resetVersion={resetVersion} /></>
             : <Card role="status" className="p-6 shadow-none">{loadFailed ? 'Invoice data is unavailable.' : 'Loading invoices…'}</Card>}
         </div>
         <ApiLog resetVersion={resetVersion} />

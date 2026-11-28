@@ -23,6 +23,7 @@ const serverApi: GuardApi = {
   payLookup: (requestId) => requestJson(`/api/pay/${encodeURIComponent(requestId)}`),
   batchStatus: (id) => requestJson(`/api/batches/${encodeURIComponent(id)}`),
   getLog: () => requestJson('/api/log'),
+  getStatement: () => requestJson('/api/boc/statement'),
 }
 
 export const api = USE_MOCK ? mockApi : serverApi

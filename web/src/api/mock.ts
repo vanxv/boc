@@ -217,4 +217,5 @@ export const mockApi: GuardApi = {
   },
 
   getLog: () => requestJson('/mock/log.json'),
+  getStatement: async () => ({ origin: 'FIXTURE', used_in_decision: false, fetched_at: null, cached: false, rows: [] }),
 }
