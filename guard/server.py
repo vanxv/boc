@@ -14,12 +14,13 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from decimal import Decimal
+from urllib.parse import quote
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
@@ -212,6 +213,7 @@ def serialize_invoice(state: AppState, inv: dict) -> dict:
         "anomalies": [{k: v for k, v in a.items() if k in ("code", "text", "detail")}
                       for a in [*inv.get("anomalies", []), *d.anomalies]],
         "uses_mock": d.uses_mock,
+        "pdf_url": f"/api/invoices/{quote(inv['id'], safe='')}/pdf" if inv.get("pdf") else None,
     }
 
 
@@ -415,6 +417,21 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
             state.ctx, state.invoices, state.ledger = ctx, invoices, ledger
             state.invalidate()
             return day_payload(state)
+
+    @app.get("/api/invoices/{invoice_id}/pdf")
+    def invoice_pdf(invoice_id: str) -> FileResponse:
+        """The invoice's own PDF file, shown inline, so the owner can see what the forensic check read."""
+        with state.lock:
+            inv = state.find(invoice_id)
+            rel, number = inv.get("pdf"), str(inv.get("invoice_no") or invoice_id)
+            path = state.ctx.pdf_path(rel).resolve() if rel else None
+        pdfs = (settings.root / "data" / "pdfs").resolve()
+        if path is None or not path.is_relative_to(pdfs) or not path.is_file():
+            raise api_error(404, "no_pdf", f"Invoice {invoice_id} has no PDF file")
+        # Named after the invoice number, as the owner received it: the file name on disk says "forged".
+        name = "".join(c if c.isalnum() or c in "-_." else "-" for c in number) + ".pdf"
+        return FileResponse(path, media_type="application/pdf", headers={
+            "Content-Disposition": f'inline; filename="{name}"', "Cache-Control": "no-store"})
 
     @app.post("/api/invoices/{invoice_id}/confirm")
     def confirm(invoice_id: str) -> dict:

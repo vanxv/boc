@@ -345,3 +345,30 @@ def test_statement_requires_a_whole_reference_and_unique_invoice():
 def test_demo_changes_require_trusted_browser_origin(client):
     assert client.post("/api/demo/reset", headers={"Origin": "https://unrelated.invalid"}).status_code == 403
     assert client.post("/api/demo/simulate_api", headers={"Origin": "http://localhost:5173"}).status_code == 200
+
+
+def test_invoice_pdf_is_served_inline(client, ids):
+    inv = invoices(client)[ids["red"]]
+    assert inv["pdf_url"] == f"/api/invoices/{ids['red']}/pdf"
+    r = client.get(inv["pdf_url"])
+    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf"
+    assert r.headers["content-disposition"] == 'inline; filename="INV-K-0471.pdf"'   # not the "forged" file name
+    assert r.content.startswith(b"%PDF") and r.content.count(b"%%EOF") == 2   # the forged, appended file
+
+
+def test_jinius_invoice_has_no_pdf(client, ids):
+    assert invoices(client)[ids["jinius"]]["pdf_url"] is None
+    r = client.get(f"/api/invoices/{ids['jinius']}/pdf")
+    assert r.status_code == 404 and err(r) == "no_pdf"
+
+
+def test_pdf_of_unknown_invoice_is_404(client):
+    r = client.get("/api/invoices/nope/pdf")
+    assert r.status_code == 404 and err(r) == "unknown_invoice"
+
+
+def test_pdf_outside_the_pdf_folder_is_never_served(client, ids):
+    state = client.app.state.guard
+    state.find(ids["red"])["pdf"] = "data/fixtures/emails.json"   # inside the repo, outside data/pdfs
+    r = client.get(f"/api/invoices/{ids['red']}/pdf")
+    assert r.status_code == 404 and err(r) == "no_pdf"

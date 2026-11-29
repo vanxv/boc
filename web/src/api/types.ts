@@ -29,6 +29,7 @@ export interface Invoice {
   action: string
   anomalies: { code: string; text: string; detail?: string }[]
   uses_mock: boolean
+  pdf_url?: string | null   // the invoice's own PDF, served by the backend; null for Jinius invoices
 }
 
 export interface Day {
