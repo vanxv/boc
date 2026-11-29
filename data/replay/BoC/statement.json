@@ -9,5 +9,138 @@
     "currency": "EUR",
     "infoTimeStamp": "1511779237"
   },
-  "transaction": []
+  "transaction": [
+    {
+      "id": "5ef492ae75fffaa9343c876c",
+      "dcInd": "CREDIT",
+      "transactionAmount": {
+        "amount": 10.11,
+        "currency": "EUR"
+      },
+      "description": "Transfer Description",
+      "postingDate": "27/02/2020",
+      "valueDate": "27/02/2020",
+      "transactionType": "PAYMENT"
+    },
+    {
+      "id": "5ef492ba75fffaa9343c8773",
+      "dcInd": "CREDIT",
+      "transactionAmount": {
+        "amount": 100.15,
+        "currency": "EUR"
+      },
+      "description": "Transfer Description",
+      "postingDate": "27/02/2020",
+      "valueDate": "27/02/2020",
+      "transactionType": "PAYMENT"
+    },
+    {
+      "id": "5ef492e475fffaa9343c8782",
+      "dcInd": "CREDIT",
+      "transactionAmount": {
+        "amount": 100.15,
+        "currency": "EUR"
+      },
+      "description": "Transfer Description",
+      "postingDate": "27/02/2020",
+      "valueDate": "27/02/2020",
+      "transactionType": "PAYMENT"
+    },
+    {
+      "id": "5ef4933775fffaa9343c87a3",
+      "dcInd": "CREDIT",
+      "transactionAmount": {
+        "amount": 200.28,
+        "currency": "EUR"
+      },
+      "description": "Transfer Description",
+      "postingDate": "28/02/2020",
+      "valueDate": "28/02/2020",
+      "transactionType": "PAYMENT"
+    },
+    {
+      "id": "5ef4934275fffaa9343c87a7",
+      "dcInd": "CREDIT",
+      "transactionAmount": {
+        "amount": 20,
+        "currency": "EUR"
+      },
+      "description": "Transfer Description",
+      "postingDate": "28/03/2020",
+      "valueDate": "28/03/2020",
+      "transactionType": "PAYMENT"
+    },
+    {
+      "id": "5ef4934c75fffaa9343c87ad",
+      "dcInd": "CREDIT",
+      "transactionAmount": {
+        "amount": 3000.4,
+        "currency": "EUR"
+      },
+      "description": "Transfer Description",
+      "postingDate": "28/04/2020",
+      "valueDate": "28/04/2020",
+      "transactionType": "PAYMENT"
+    },
+    {
+      "id": "5ef4935975fffaa9343c87b3",
+      "dcInd": "CREDIT",
+      "transactionAmount": {
+        "amount": 31.42,
+        "currency": "EUR"
+      },
+      "description": "Transfer Description",
+      "postingDate": "18/05/2020",
+      "valueDate": "18/05/2020",
+      "transactionType": "PAYMENT"
+    },
+    {
+      "id": "5ef4936675fffaa9343c87be",
+      "dcInd": "CREDIT",
+      "transactionAmount": {
+        "amount": 52.35,
+        "currency": "EUR"
+      },
+      "description": "Transfer Description",
+      "postingDate": "20/05/2020",
+      "valueDate": "20/05/2020",
+      "transactionType": "PAYMENT"
+    },
+    {
+      "id": "5ef4936f75fffaa9343c87c4",
+      "dcInd": "CREDIT",
+      "transactionAmount": {
+        "amount": 12.22,
+        "currency": "EUR"
+      },
+      "description": "Transfer Description",
+      "postingDate": "21/05/2020",
+      "valueDate": "21/05/2020",
+      "transactionType": "PAYMENT"
+    },
+    {
+      "id": "5ef4937975fffaa9343c87ca",
+      "dcInd": "CREDIT",
+      "transactionAmount": {
+        "amount": 1.42,
+        "currency": "EUR"
+      },
+      "description": "Transfer Description",
+      "postingDate": "22/05/2020",
+      "valueDate": "22/05/2020",
+      "transactionType": "PAYMENT"
+    },
+    {
+      "id": "5ef4938375fffaa9343c87d0",
+      "dcInd": "CREDIT",
+      "transactionAmount": {
+        "amount": 2.52,
+        "currency": "EUR"
+      },
+      "description": "Transfer Description",
+      "postingDate": "25/05/2020",
+      "valueDate": "25/05/2020",
+      "transactionType": "PAYMENT"
+    }
+  ]
 }
