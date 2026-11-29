@@ -1,6 +1,6 @@
 import { CircleCheck, CirclePause, OctagonAlert } from 'lucide-react'
 import type { Day } from '@/api/types'
-import { eur } from './PaymentDialog'
+import { formatAmount } from '@/lib/utils'
 
 export const risk = {
   green: { label: 'Ready to pay', color: 'bg-success-background text-success', ink: 'text-success', icon: CircleCheck },
@@ -27,9 +27,9 @@ export function PaymentSummary({ summary }: { summary: Day['summary'] }) {
         </div>
       })}
     </div>
-    {summary.stopped_amount > 0 && <p className="flex items-center gap-1.5 border-t py-2 text-sm font-semibold">
+    {(Object.keys(summary.stopped_by_currency ?? {}).length > 0 || summary.stopped_amount > 0) && <p className="flex items-center gap-1.5 border-t py-2 text-sm font-semibold">
       <OctagonAlert aria-hidden="true" size={15} className="text-danger" />
-      Stopped today: <span className="tabular-nums text-danger">{eur.format(summary.stopped_amount)}</span>
+      Stopped today: <span className="tabular-nums text-danger">{Object.entries(summary.stopped_by_currency ?? { EUR: summary.stopped_amount }).map(([currency, value]) => formatAmount(value, currency)).join(' · ')}</span>
     </p>}
   </section>
 }

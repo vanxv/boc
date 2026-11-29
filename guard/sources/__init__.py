@@ -90,7 +90,8 @@ def load_day(root: Path, apilog: ApiLog | None = None, clock: Clock | None = Non
     ctx, _ = load(root)
     settings = settings or Settings()        # defaults: no Jinius credentials -> the stub
     live = JiniusLiveSource(ctx, settings, clock=clock, apilog=apilog)
-    jinius, _used = chain([live, JiniusStubSource(ctx)], ctx.pay_day, apilog, clock)
+    jinius, source = chain([live, JiniusStubSource(ctx)], ctx.pay_day, apilog, clock)
+    ctx.jinius_origin = source.origin
     invoices = sorted(jinius + FixtureSource(root).fetch(ctx.pay_day), key=_order)
     ctx.today = invoices
     return ctx, invoices

@@ -164,3 +164,17 @@ def test_confirmed_at_holds_no_full_iban_and_bad_file_stops_startup(tmp_path, cl
     (tmp_path / "confirmed_at.json").write_text('{"S-TRO": {"k": "not-a-date"}}')
     with pytest.raises(StateError):
         boot(tmp_path, clock)
+
+def test_lookup_and_settlement_after_invoice_leaves_source(tmp_path, clock, ids):
+    client = boot(tmp_path, clock)
+    invoice_id = ids["jinius"]
+    rid = str(uuid.uuid4())
+    posted = client.post("/api/pay", json={"ids": [invoice_id], "request_id": rid}).json()
+    restored = boot(tmp_path, clock)
+    state = restored.app.state.guard
+    state.invoices[:] = [inv for inv in state.invoices if inv["id"] != invoice_id]
+    state.ctx.today = state.invoices
+    assert restored.get(f"/api/pay/{rid}").json()["recipients"] == posted["recipients"]
+    clock.advance(10)
+    assert restored.get(f"/api/batches/{posted['batch_id']}").json()["status"] == "executed"
+    assert inv(boot(tmp_path, clock), invoice_id)["payment_status"] == "paid"

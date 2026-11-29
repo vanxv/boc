@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { formatAmount } from '@/lib/utils'
 import type { Invoice } from '@/api/types'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger } from './ui/dialog'
@@ -11,7 +12,7 @@ export interface DecisionControls {
 }
 
 const titles = { red: 'Stopped before payment', yellow: 'Confirm before paying', green: 'Low risk' }
-const currency = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' })
+
 
 function DecisionDialog({ invoice, decision, disabled, onDecision }: DecisionControls & { invoice: Invoice; decision: Decision }) {
   const [open, setOpen] = useState(false)
@@ -41,7 +42,7 @@ export function RiskCard({ invoice, ...controls }: { invoice: Invoice } & Decisi
       <span className="text-sm font-medium text-muted-foreground">Checked by rules</span>
     </div>
     <div><h3 className="text-lg font-semibold">{invoice.supplier} · {invoice.invoice_no}</h3>
-      <p className="mt-1 text-muted-foreground">{currency.format(invoice.amount)} · {invoice.channel === 'jinius' ? 'Jinius' : 'Email PDF'} · {invoice.origin} · IBAN {invoice.iban_masked}</p>
+      <p className="mt-1 text-muted-foreground">{formatAmount(invoice.amount, invoice.currency)} · {invoice.channel === 'jinius' ? 'Jinius' : 'Email PDF'} · {invoice.origin} · IBAN {invoice.iban_masked || 'unavailable'}{invoice.iban_source === 'supplier_record' && ' (verified supplier record)'}</p>
     </div>
     <p className="max-w-prose text-lg font-medium leading-snug">{invoice.line}</p>
     {invoice.uses_mock && <p><strong className="mr-2 rounded border bg-surface px-2 py-1 text-xs">MOCK</strong>Other clients' data is simulated</p>}

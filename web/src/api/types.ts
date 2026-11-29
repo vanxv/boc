@@ -13,6 +13,9 @@ export interface Invoice {
   supplier: string
   invoice_no: string
   amount: number
+  revision?: string
+  remittance_problem?: string | null
+  currency?: string
   channel: Channel
   origin: Origin
   iban_masked: string
@@ -27,8 +30,11 @@ export interface Invoice {
 }
 
 export interface Day {
+  channel_origin?: Origin
+  demo?: { enabled: boolean; simulate_timeout: boolean }
+  jinius_origin?: Origin
   pay_day: string
-  summary: { green: number; yellow: number; red: number; checks: number; stopped_amount: number }
+  summary: { green: number; yellow: number; red: number; checks: number; stopped_amount: number; stopped_by_currency?: Record<string, number> }
   jinius_counter: { outside: number; total: number }
   invoices: Invoice[]
 }
@@ -61,15 +67,26 @@ export interface BankStatement {
   rows: { date: string | null; amount: number | null; currency: string | null; reference: string; direction: string | null; source: string }[]
 }
 
+export interface Reconciliation {
+  origin: BankStatement['origin']
+  summary: Record<'matched' | 'ambiguous' | 'unmatched', number>
+  unexplained_debits: number
+  items: { id: string; invoice_no: string; payment_status: PaymentStatus
+    match: keyof Reconciliation['summary']; date: string | null; alert: boolean }[]
+}
+
 export interface GuardApi {
   getDay(): Promise<Day>
+  reloadInvoices(): Promise<Day>
   confirm(id: string): Promise<Invoice>
   cancel(id: string): Promise<Invoice>
   resetDemo(): Promise<void>
   simulateTimeout(on: boolean): Promise<void>
-  pay(ids: string[], requestId: string): Promise<PayResponse>
+  pay(ids: string[], requestId: string, revisions?: Record<string, string>): Promise<PayResponse>
   payLookup(requestId: string): Promise<PayResponse>
-  batchStatus(id: string): Promise<{ status: BatchStatus; jinius_status?: JiniusStatus | null }>
+  batchStatus(id: string): Promise<{ unpaid_ids?: string[]; status: BatchStatus; jinius_status?: JiniusStatus | null }>
   getLog(): Promise<LogEntry[]>
+  getBalance(): Promise<{ origin: BankStatement['origin']; rows: { type: string | null; amount: string | number | null; currency: string | null }[] }>
+  getReconciliation(): Promise<Reconciliation>
   getStatement(): Promise<BankStatement>
 }

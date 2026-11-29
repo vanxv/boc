@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, USE_MOCK } from '@/api/client'
+import { ApiError } from '@/api/http'
 import type { Day } from '@/api/types'
 
 export function useDay() {
   const [snapshot, setSnapshot] = useState<{ day: Day; loadedAt: Date }>()
+  const [unauthorized, setUnauthorized] = useState(false)
   const [loadFailed, setLoadFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const mutating = useRef(false)
@@ -22,16 +24,20 @@ export function useDay() {
     setBusy(false)
   }
 
-  const refreshDay = useCallback(async () => {
+  const refreshDay = useCallback(async (reloadInvoices = false) => {
     const version = ++generation.current
     try {
-      const day = await api.getDay()
+      const day = reloadInvoices ? await api.reloadInvoices() : await api.getDay()
       if (version === generation.current) {
         setSnapshot({ day, loadedAt: new Date() })
+        setUnauthorized(false)
         setLoadFailed(false)
       }
     } catch (error) {
-      if (version === generation.current) setLoadFailed(true)
+      if (version === generation.current) {
+        setUnauthorized(error instanceof ApiError && error.status === 401)
+        setLoadFailed(true)
+      }
       throw error
     }
   }, [])
@@ -52,5 +58,5 @@ export function useDay() {
     }
   }, [refreshDay])
 
-  return { snapshot, loadFailed, busy, begin, end, refreshDay }
+  return { snapshot, unauthorized, loadFailed, busy, begin, end, refreshDay }
 }

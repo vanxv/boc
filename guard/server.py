@@ -8,7 +8,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 import hmac
+import secrets
 import threading
+import time
 import uuid
 from contextlib import asynccontextmanager
 from decimal import Decimal
@@ -17,7 +19,7 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
@@ -179,7 +181,11 @@ def serialize_invoice(state: AppState, inv: dict) -> dict:
         "id": inv["id"],
         "supplier": inv["supplier_name"],
         "invoice_no": inv["invoice_no"],
+        "revision": payment.invoice_revision(inv),
         "amount": money(inv["amount"]),
+        "currency": inv["currency"],
+        "remittance_problem": ((payment.invalid_amount_or_currency(inv) or payment.remittance_problem(inv, state.ctx))
+                               if inv.get("channel") == "jinius" else None),
         "channel": inv.get("channel", "email_pdf"),
         "origin": inv.get("origin", DEFAULT_ORIGIN),
         "iban_masked": ib.masked(inv.get("iban") or ""),
@@ -208,11 +214,21 @@ def day_payload(state: AppState) -> dict:
     items = [serialize_invoice(state, inv) for inv in state.invoices]
     summary = {lvl: sum(1 for i in items if i["risk_level"] == lvl) for lvl in ("green", "yellow", "red")}
     summary["checks"] = sum(1 for s in state.cfg["signals"].values() if s["enabled"])
-    summary["stopped_amount"] = money(sum((D(i["amount"]) for i in items if is_stopped(i)), Decimal("0")))
+    stopped = {}
+    for item in items:
+        if is_stopped(item):
+            currency = item["currency"]
+            stopped[currency] = stopped.get(currency, Decimal("0")) + D(item["amount"])
+    summary["stopped_amount"] = money(stopped.get("EUR", Decimal("0")))
+    summary["stopped_by_currency"] = {ccy: money(value) for ccy, value in stopped.items()}
     suppliers: dict[str, bool] = {}
     for inv in state.invoices:
         suppliers[inv["supplier_id"]] = suppliers.get(inv["supplier_id"], True) and in_jinius(inv)
     return {
+        "channel_origin": state.channel.origin,
+        "demo": {"enabled": state.settings.mode == "demo",
+                 "simulate_timeout": bool(getattr(state.channel, "simulate_timeout", False))},
+        "jinius_origin": state.ctx.jinius_origin,
         "pay_day": state.ctx.pay_day.isoformat(),
         "summary": summary,
         "jinius_counter": {"outside": sum(1 for v in suppliers.values() if not v), "total": len(suppliers)},
@@ -224,25 +240,32 @@ def batch_view(batch: dict | None) -> dict:
     """Ledger status plus the Jinius stage (Processing, PendingApproval, Paid, Failed, ...)."""
     if batch is None:
         return {"status": "rejected", "jinius_status": None}
-    return {"status": batch["status"], "jinius_status": (batch.get("jinius") or {}).get("stage")}
+    return {**({"unpaid_ids": batch["unpaid_ids"]} if "unpaid_ids" in batch else {}),
+            "status": batch["status"], "jinius_status": (batch.get("jinius") or {}).get("stage")}
+
+
+def receipt(state: AppState, result: dict) -> dict:
+    by_id = {x["id"]: x for x in state.invoices}
+    per_supplier: dict[str, Decimal] = {}
+    for i in result["accepted"]:
+        inv = by_id.get(i)
+        if inv is None:
+            raise api_error(409, "receipt_unavailable", "Historical invoice details unavailable. Check the ledger.")
+        per_supplier[inv["supplier_name"]] = per_supplier.get(inv["supplier_name"], Decimal("0")) + D(inv["amount"])
+    return {"total": money(sum(per_supplier.values(), Decimal("0"))),
+            "recipients": [{"supplier": name, "amount": money(value)} for name, value in per_supplier.items()],
+            "channel_origin": state.channel.origin}
 
 
 def pay_payload(state: AppState, result: dict) -> dict:
     """Public shape of a pay() result. The remittance file never leaves the server (full IBANs)."""
-    by_id = {x["id"]: x for x in state.invoices}
-    per_supplier: dict[str, Decimal] = {}
-    for i in result["accepted"]:
-        inv = by_id[i]
-        per_supplier[inv["supplier_name"]] = per_supplier.get(inv["supplier_name"], Decimal("0")) + D(inv["amount"])
     batch = state.ledger.batches.get(result["batch_id"] or "")
     view = batch_view(batch)
     return {
         "batch_id": result["batch_id"],
         "status": "rejected" if not batch else "unknown" if batch["status"] == payment.UNKNOWN else "submitted",
         "jinius_status": view["jinius_status"],
-        "channel_origin": state.channel.origin,
-        "total": money(sum(per_supplier.values(), Decimal("0"))),
-        "recipients": [{"supplier": s, "amount": money(a)} for s, a in per_supplier.items()],
+        **(result.get("receipt") or receipt(state, result)),
         "rejected": result["rejected"],
     }
 
@@ -252,6 +275,7 @@ def pay_payload(state: AppState, result: dict) -> dict:
 class PayRequest(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=100)
     request_id: str
+    revisions: dict[str, str] | None = None
 
     @field_validator("request_id")
     @classmethod
@@ -289,7 +313,8 @@ def statement_payload(res) -> dict:
 
 
 def create_app(settings: Settings | None = None, clock: Clock | None = None,
-               channel: RemittanceChannel | None = None, boc: BocSandboxAIS | None = None) -> FastAPI:
+               channel: RemittanceChannel | None = None, boc: BocSandboxAIS | None = None,
+               browser_code: str | None = None) -> FastAPI:
     settings = settings or load_settings()
     state = AppState(settings, clock or SystemClock(), channel, boc)
 
@@ -305,13 +330,39 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
     if settings.mode == "prod" and not settings.api_token:
         raise RuntimeError("GUARD_API_TOKEN must be set when GUARD_MODE=prod")
 
+    # Only the loopback CLI opts in. The console link can be redeemed once and never enters access logs.
+    browser_origin = f"http://127.0.0.1:{settings.port}"
+    login_deadline = time.monotonic() + 600
+    browser_session = secrets.token_urlsafe(32)
+    session_deadline = 0.0
+
+    if settings.api_token and browser_code:
+        @app.post("/local-session", include_in_schema=False)
+        async def local_session(request: Request) -> Response:
+            nonlocal browser_code, session_deadline
+            code = request.headers.get("x-guard-login", "")
+            if (request.headers.get("origin") != browser_origin or not browser_code
+                    or time.monotonic() >= login_deadline
+                    or not hmac.compare_digest(code.encode(), browser_code.encode())):
+                raise api_error(401, "unauthorized", "Open a fresh link from the Guard console")
+            browser_code = None
+            session_deadline = time.monotonic() + 8 * 3600
+            response = Response(status_code=204, headers={"Cache-Control": "no-store"})
+            response.set_cookie("guard_local", browser_session, httponly=True, samesite="strict",
+                                max_age=8 * 3600, path="/api")
+            return response
+
     @app.middleware("http")
     async def _auth(request: Request, call_next):
         """Bearer-token gate for /api/*. Off only in demo mode without a token. Preflight passes."""
         if (settings.api_token and request.url.path.startswith("/api/") and request.method != "OPTIONS"):
             given = request.headers.get("authorization", "")
             expected = f"Bearer {settings.api_token}"
-            if not hmac.compare_digest(given.encode(), expected.encode()):
+            local = (session_deadline > time.monotonic()
+                     and request.headers.get("host") == f"127.0.0.1:{settings.port}"
+                     and (request.method == "GET" or request.headers.get("origin") == browser_origin)
+                     and hmac.compare_digest(request.cookies.get("guard_local", "").encode(), browser_session.encode()))
+            if not local and not hmac.compare_digest(given.encode(), expected.encode()):
                 return JSONResponse(status_code=401, content={"detail": {
                     "code": "unauthorized", "message": "Missing or invalid API token"}})
         return await call_next(request)
@@ -332,6 +383,16 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
             settle_all(state)   # a page reload must not leave invoices pending forever
             return day_payload(state)
 
+    @app.post("/api/day/refresh")
+    def refresh_day() -> dict:
+        with state.lock:
+            settle_all(state)
+            ctx, invoices = load_day(settings.root, state.apilog, state.clock, settings)
+            ledger = store.load_state(ctx, settings.state_dir)
+            state.ctx, state.invoices, state.ledger = ctx, invoices, ledger
+            state.invalidate()
+            return day_payload(state)
+
     @app.post("/api/invoices/{invoice_id}/confirm")
     def confirm(invoice_id: str) -> dict:
         return _mutate_invoice(state, invoice_id, payment.confirm, CONFIRM_MESSAGES)
@@ -345,7 +406,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
         with state.lock:
             known = req.request_id in state.ledger.requests
             result = payment.pay(req.ids, state.ctx, state.ledger, request_id=req.request_id,
-                                 now=state.clock.now(), kind=settings.remittance_format)
+                                 now=state.clock.now(), kind=settings.remittance_format, revisions=req.revisions)
+            if not known:
+                result["receipt"] = receipt(state, result)
             if not known and result["batch_id"]:
                 bid = result["batch_id"]
                 batch = state.ledger.batches[bid]
@@ -383,6 +446,24 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
     @app.get("/api/log")
     def get_log() -> list:
         return state.apilog.recent(50)
+
+    @app.get("/api/boc/balance")
+    def boc_balance() -> dict:
+        with state.boc_lock:
+            try:
+                result = state.boc.balance()
+            except BocError as exc:
+                raise api_error(502, "boc_error", str(exc)) from exc
+        accounts = result.data if isinstance(result.data, list) else [result.data]
+        rows = []
+        for account in accounts:
+            if not isinstance(account, dict):
+                continue
+            balances = [account] if "balanceType" in account else account.get("balances") or []
+            for row in balances:
+                rows.append({"type": row.get("balanceType"), "amount": row.get("amount"),
+                             "currency": row.get("currency") or account.get("currency")})
+        return {"origin": result.origin, "rows": rows}
 
     @app.get("/api/boc/statement")
     def boc_statement() -> dict:
@@ -422,8 +503,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
         if settings.mode != "demo":
             raise api_error(403, "demo_only", "Reset is available only in demo mode")
         with state.lock:
-            state.reset()
             state.apilog.clear()
+            state.reset()
             save_state(state)
         return {"status": "reset"}
 
@@ -461,7 +542,10 @@ def _mount_frontend(app: FastAPI, settings: Settings) -> None:
 def main() -> None:
     settings = load_settings()
     try:
-        app = create_app(settings)
+        code = secrets.token_urlsafe(32) if settings.api_token else None
+        app = create_app(settings, browser_code=code)
+        if code:
+            print(f"Local dashboard (single use, 10 minutes): http://127.0.0.1:{settings.port}/#login={code}", flush=True)
     except store.StateError as exc:
         raise SystemExit(f"Cannot start: {exc}") from exc
     uvicorn.run(app, host="127.0.0.1", port=settings.port, workers=1)

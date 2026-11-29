@@ -36,11 +36,12 @@ export function tryPaymentMutation<T>(action: () => Promise<T>) {
   })
 }
 
-type PaymentResult = Omit<PayResponse, 'status'> & { status: PayResponse['status'] | BatchStatus }
+type PaymentResult = Omit<PayResponse, 'status'> & { status: PayResponse['status'] | BatchStatus; unpaid_ids?: string[] }
 
 interface Payment {
   request_id: string
   ids: string[]
+  revisions?: Record<string, string>
   response?: PaymentResult
   // Keep completed or uncertain invoice IDs out of subsequent batches even on a stale day.
   held: string[]
@@ -81,7 +82,7 @@ function received(payment: Payment, response: PaymentResult): Payment {
   }
   // Jinius said "failed": no money moved, the invoices are payable again (the server is the authority).
   const held = response.status === 'submitted' || response.status === 'failed'
-    ? payment.held : [...new Set([...payment.held, ...accepted])]
+    ? payment.held : [...new Set([...payment.held, ...accepted.filter(id => response.status !== 'partial' || !response.unpaid_ids?.includes(id))])]
   const unknownIds = response.status === 'unknown'
     ? [...new Set([...(payment.unknownIds ?? []), ...accepted])]
     : payment.unknownIds
@@ -202,7 +203,7 @@ export function useBatchPayment(refresh: () => Promise<void>, begin: () => boole
     })
   }
 
-  async function submit(ids: string[], resend = false) {
+  async function submit(ids: string[], resend = false, revisions?: Record<string, string>) {
     if (!ready || posting.current || !ids.length || !begin()) return
     posting.current = true
     setSending(true)
@@ -213,11 +214,11 @@ export function useBatchPayment(refresh: () => Promise<void>, begin: () => boole
           if (!retry || !previous || previous.request_id !== payment?.request_id || previous.response) return false
         } else if (unresolved(previous) || ids.some(id => previous?.held.includes(id))) return false
         const next: Payment = resend && previous ? previous : {
-          request_id: crypto.randomUUID(), ids, held: previous?.held ?? [], unknownIds: previous?.unknownIds,
+          request_id: crypto.randomUUID(), ids, revisions, held: previous?.held ?? [], unknownIds: previous?.unknownIds,
         }
         save(next)
         try {
-          save(received(next, await api.pay(next.ids, next.request_id)))
+          save(received(next, await api.pay(next.ids, next.request_id, next.revisions)))
         } catch {
           // The durable request is recovered by lookup. Never issue another POST here.
           return true

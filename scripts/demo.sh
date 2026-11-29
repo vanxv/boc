@@ -11,6 +11,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 PY="$ROOT/.venv/bin/python"
+if [ ! -x "$PY" ] && [ -x "$ROOT/.venv/Scripts/python.exe" ]; then PY="$ROOT/.venv/Scripts/python.exe"; fi
 
 fail() { echo "demo.sh: $*" >&2; exit 1; }
 
@@ -25,8 +26,7 @@ if [ "${SKIP_WEB:-0}" != "1" ]; then
   (
     cd web
     [ -d node_modules ] || npm ci
-    # The served page must talk to this server: without the flag the bundle falls back to its
-    # built-in mock data (VITE_USE_MOCK defaults to true for frontend-only development).
+    # Override any frontend-only demo setting when serving the dashboard from FastAPI.
     VITE_USE_MOCK=false npm run build
   )
 fi

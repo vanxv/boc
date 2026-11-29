@@ -130,3 +130,11 @@ def test_demo_reset_keeps_boc_session(day, tmp_path, clock):
     assert c.post("/api/demo/reset").status_code == 200
     assert (tmp_path / "state" / "boc_session.json").exists()
     assert c.get("/api/boc/statement").json()["origin"] == "LIVE"
+
+def test_balance_exposes_only_display_fields(day, tmp_path, clock):
+    client, _, state = server_with_bank(tmp_path, clock, session=False)
+    assert client.get("/api/boc/balance").json() == {"origin": "FIXTURE", "rows": []}
+    state.recorder.record("BoC", "balance", [{"accountId": "private", "currency": "USD",
+                           "balances": [{"balanceType": "AVAILABLE", "amount": 25}]}])
+    assert client.get("/api/boc/balance").json() == {
+        "origin": "REPLAY", "rows": [{"type": "AVAILABLE", "amount": 25, "currency": "USD"}]}
