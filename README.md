@@ -16,7 +16,7 @@ Built for the Bank of Cyprus Fintech Hackathon 7.0 (Nicosia, 27–29 November 20
   Jinius, not from the email, then "Confirmed by phone".
 - **Red** — duplicate, IBAN seen at other clients, edited PDF: stopped before payment.
 
-**Pitch materials:** [pitch deck](docs/pitch-deck.pdf) ([.pptx](docs/pitch-deck.pptx)), [business model canvas](docs/business-model-canvas.pdf) ([.pptx](docs/business-model-canvas.pptx)), [mockups](docs/mockups/).
+**Pitch materials:** [pitch deck](docs/pitch-deck.pdf) ([.pptx](docs/pitch-deck.pptx)), [business model canvas](docs/business-model-canvas.pdf) ([.pptx](docs/business-model-canvas.pptx)), [demo screenshots](#demo-screenshots).
 
 Herkos is a layer on top of the bank's Verification of Payee, not a replacement: VoP compares the
 name, Herkos compares the details with this business's own payment history.
@@ -136,16 +136,23 @@ scoring) and their tests — no API integration and no UI. Everything after that
 the event: the Jinius and Bank of Cyprus integrations, payments and remittance, persistence, the HTTP
 API, the dashboard and the demo tooling. See `git log pre-event..`.
 
-## Mockups
+## Demo screenshots
 
-Screens of the demo scenario (the email and the payee check are served by the web app at
-`/?screen=email` and `/?screen=vop`; the payee check is a mockup in a neutral frame, without 1bank branding):
+Screenshots from Herkos running with synthetic invoices and simulated payments.
 
-| Dashboard | Red risk card |
+### Dashboard
+
+![Herkos dashboard showing the Jinius and 1bank payment queues and the supplier invoice list](docs/mockups/dashboard.png)
+
+### Stopped invoice
+
+![Expanded Kyriakou Fresh Dairy invoice showing the changed IBAN, PDF findings and instructions to call the supplier](docs/mockups/red-card.png)
+
+The demo email (`/?screen=email`) shows the PDF attachment. The payee check (`/?screen=vop`) illustrates a close match in a neutral frame without 1bank branding.
+
+| Demo email | Payee check mockup |
 |---|---|
-| ![Dashboard](docs/mockups/dashboard.png) | ![Red risk card](docs/mockups/red-card.png) |
-| **Demo email** (`?screen=email`) | **Payee check** (`?screen=vop`) |
-| ![Demo email](docs/mockups/email.png) | ![Payee check](docs/mockups/vop.png) |
+| ![Demo email with the synthetic invoice attached](docs/mockups/email.png) | ![Illustrative payee verification showing a close match](docs/mockups/vop.png) |
 
 ## License
 
