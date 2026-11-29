@@ -131,6 +131,7 @@ class BocSandboxAIS:
         self.clock = clock or SystemClock()
         self.apilog, self.recorder = apilog, recorder
         self.session_path = Path(settings.state_dir) / SESSION_FILE
+        self._subscription_id: str | None = None
         self._account_id: str | None = None                       # resolved once per process
         self._statements: dict[str, Statement] = {}               # account id -> last statement
 
@@ -319,14 +320,22 @@ class BocSandboxAIS:
         return self._chain("accounts", "/v1/accounts", "/v1/accounts", None,
                            lambda: [{"accountId": "FIXTURE-1", "currency": "EUR"}])
 
+    def _sync_subscription_cache(self) -> None:
+        subscription_id = self.load_session().get("subscription_id")
+        if subscription_id != self._subscription_id:
+            self._subscription_id = subscription_id
+            self._account_id = None
+            self._statements.clear()
+
     def _first_account(self) -> str:
+        self._sync_subscription_cache()
         if self._account_id:
             return self._account_id
         res = self.accounts()
         data = res.data
         items = data if isinstance(data, list) else (data or {}).get("accounts", [])
         aid = items[0]["accountId"] if items else "FIXTURE-1"
-        if res.origin in ("LIVE", "REPLAY") and items:
+        if res.origin == "LIVE" and items:
             self._account_id = aid      # a real account id does not change; a fixture one is retried
         return aid
 
@@ -337,6 +346,7 @@ class BocSandboxAIS:
 
     def statement(self, account_id: str | None = None, force: bool = False) -> Statement:
         """The account statement, at most one bank call per BOC_STATEMENT_CACHE_S per account."""
+        self._sync_subscription_cache()
         key = account_id or self._account_id or ""
         hit = self._statements.get(key)
         ttl = timedelta(seconds=self.cfg.boc_statement_cache_s)

@@ -244,6 +244,16 @@ def _data_calls(bank, suffix):
     return sum(1 for c in bank.calls if c.url.path.endswith(suffix))
 
 
+def test_new_consent_invalidates_statement_fallback_cache(env):
+    bank, _, _, _, boc = env
+    assert boc.statement().origin == "FIXTURE"
+    assert boc.statement().cached
+    run_setup(env)
+    result = boc.statement()
+    assert result.origin == "LIVE" and not result.cached
+    assert _data_calls(bank, "/statement") == 1
+
+
 def test_statement_is_cached_for_ten_minutes_and_the_account_id_for_good(env):
     bank, clock, settings, log, boc = env
     run_setup(env)
