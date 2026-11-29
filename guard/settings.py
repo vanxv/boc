@@ -14,6 +14,7 @@ MODES = ("demo", "prod")
 @dataclass(frozen=True)
 class Settings:
     port: int = 8000
+    host: str = "127.0.0.1"                 # GUARD_HOST=0.0.0.0 on a hosting platform (Render, Docker)
     mode: str = "demo"                      # "demo" | "prod"
     state_dir: Path = ROOT / "data" / "state"
     web_dist: Path = ROOT / "web" / "dist"
@@ -50,12 +51,13 @@ def load_settings(env_file: Path | None = None) -> Settings:
     mode = (values.get("GUARD_MODE") or "demo").strip().lower()
     if mode not in MODES:
         raise ValueError(f"GUARD_MODE must be one of {MODES}, got {mode!r}")
-    port = (values.get("GUARD_PORT") or "").strip()
+    # GUARD_PORT wins; PORT is what hosting platforms such as Render assign.
+    port = (values.get("GUARD_PORT") or values.get("PORT") or "").strip()
     def get(name: str, default: str = "") -> str:
         return (values.get(name) or default).strip()
 
     return Settings(
-        port=int(port) if port else 8000, mode=mode,
+        port=int(port) if port else 8000, mode=mode, host=get("GUARD_HOST", "127.0.0.1"),
         api_token=get("GUARD_API_TOKEN"),
         simulate_timeout=get("GUARD_SIMULATE_TIMEOUT").lower() in ("1", "true", "yes"),
         boc_client_id=get("BOC_CLIENT_ID"), boc_client_secret=get("BOC_CLIENT_SECRET"),

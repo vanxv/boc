@@ -573,7 +573,7 @@ def main() -> None:
             print(f"Local dashboard (single use, 10 minutes): http://127.0.0.1:{settings.port}/#login={code}", flush=True)
     except store.StateError as exc:
         raise SystemExit(f"Cannot start: {exc}") from exc
-    uvicorn.run(app, host="127.0.0.1", port=settings.port, workers=1)
+    uvicorn.run(app, host=settings.host, port=settings.port, workers=1, proxy_headers=True)
 
 
 if __name__ == "__main__":

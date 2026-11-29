@@ -102,7 +102,7 @@ export function ApiLog({ resetVersion }: { resetVersion: number }) {
 
   return (
     <aside aria-labelledby="activity-heading" className="min-w-0 xl:sticky xl:top-4">
-      <Card className="flex max-h-[calc(100dvh-2rem)] min-w-0 flex-col overflow-hidden shadow-none">
+      <Card className="flex max-h-[70dvh] min-w-0 xl:max-h-[calc(100dvh-2rem)] flex-col overflow-hidden shadow-none">
         <h2 id="activity-heading" className="flex shrink-0 items-center gap-2 border-b px-5 py-4 text-lg font-semibold">
           <Activity size={19} aria-hidden="true" />Integration activity
         </h2>
