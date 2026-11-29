@@ -29,3 +29,20 @@ web/.env*.local
 
 # Partners' confidential materials (Jinius Technical Guide, Postman collections): not published
 private/
+
+# Images: published mockups and the landing page's share image; other screenshots stay local
+*.png
+!/docs/mockups/*.png
+!/web/public/landing/preview.png
+docs/screenshots/
+
+# Team research, reviews and reports (local working folders, not part of the submission)
+critique/
+reports/
+research_notes/
+
+# Editor, OS and log files
+.DS_Store
+.idea/
+.vscode/
+*.log

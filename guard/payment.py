@@ -22,9 +22,10 @@ from . import remittance_file as rf
 from .data import Context
 from .money import D
 from .risk import assess
-from .signals import iban_key, issue_year, number_key
+from .signals import iban_key, issue_year, known_ibans, number_key
 
 PENDING, PAID, UNPAID, UNKNOWN, CANCELLED = "pending", "paid", "unpaid", "unknown", "cancelled"
+REPORTED = "reported"  # The owner recorded a transfer made outside Herkos.
 # unknown: the submission was not confirmed (timeout, dropped connection). The money may have left, so we do
 # not resend until a human reconciles with 1bank. There is no automatic unknown -> unpaid transition.
 # An ambiguous outcome is therefore never retried automatically, which rules out a double payment.
@@ -67,10 +68,10 @@ def doc_in_flight(inv: dict, ctx: Context, ledger: "Ledger") -> bool:
         for other_id, identity in batch.get("documents", {}).items():
             if other_id != inv["id"] and tuple(identity) == doc_key(inv):
                 key = tuple(batch["status_keys"][other_id])
-                if ledger.status.get(key) in (PENDING, PAID, UNKNOWN):
+                if ledger.status.get(key) in (PENDING, PAID, UNKNOWN, REPORTED):
                     return True
     return any(x["id"] != inv["id"] and same_document(x, inv)
-               and ledger.of(x) in (PENDING, PAID, UNKNOWN) for x in ctx.today)
+               and ledger.of(x) in (PENDING, PAID, UNKNOWN, REPORTED) for x in ctx.today)
 
 
 @dataclass
@@ -265,6 +266,32 @@ def cancel(ctx: Context, inv: dict, ledger: Ledger) -> None:
     ledger.journal.append({"event": "cancelled_by_owner", "invoice": inv["id"], "risk_level": level})
 
 
+def manual_account(ctx: Context, inv: dict) -> str | None:
+    if inv.get("channel") != "email_pdf":
+        return None
+    iban = ib.normalize(inv.get("iban"))
+    return iban if ib.is_valid(iban) and iban in known_ibans(inv, ctx) else None
+
+
+def record_manual_payment(ctx: Context, inv: dict, ledger: Ledger, outcome: str) -> None:
+    if inv.get("channel") != "email_pdf":
+        raise ValueError("manual_channel_required")
+    status = ledger.of(inv)
+    if status == outcome:
+        return
+    if status not in (UNPAID, UNKNOWN):
+        raise ValueError(f"payment_status_{status}")
+    level = assess(inv, ctx).level
+    if status == UNPAID and level != "green":
+        raise ValueError(f"risk_{level}")
+    amount = D(inv["amount"])
+    if not amount.is_finite() or amount <= 0:
+        raise ValueError("invalid_amount")
+    ledger.status[status_key(inv)] = outcome
+    event = "manual_payment_reported" if outcome == REPORTED else "manual_payment_unknown"
+    ledger.journal.append({"event": event, "invoice": inv["id"]})
+
+
 def batch_status_key(batch: dict, invoice_id: str, by_id: dict, ledger: Ledger) -> tuple | None:
     key = batch.get("status_keys", {}).get(invoice_id)
     if key:
@@ -363,4 +390,4 @@ def record_history(ctx: Context, inv: dict, when: str | None) -> None:
         "date": (when or ctx.pay_day.isoformat())[:10], "client_id": inv["client_id"],
         "supplier_id": inv["supplier_id"], "supplier_name": inv["supplier_name"], "iban": inv["iban"],
         "amount": inv["amount"], "currency": inv["currency"], "reference": inv["invoice_no"],
-        "status": "executed", "source": "Jinius Guard", "invoice_id": inv["id"], "invoice_date": inv.get("date")})
+        "status": "executed", "source": "Herkos", "invoice_id": inv["id"], "invoice_date": inv.get("date")})

@@ -7,7 +7,7 @@ The integration branch starts at main `27b2a4c` and fast-forwards to A's `feat/s
 
 ## Update and start
 
-Stop the old Guard server so the two processes cannot diverge on the payment ledger. From the root of A's existing checkout, place the supplied bundle in the parent directory. Use a **new** worktree directory for the commands below. This keeps the old checkout, its local edits and configuration available.
+Stop the old Herkos server so the two processes cannot diverge on the payment ledger. From the root of A's existing checkout, place the supplied bundle in the parent directory. Use a **new** worktree directory for the commands below. This keeps the old checkout, its local edits and configuration available.
 
 ```powershell
 git fetch origin
@@ -26,7 +26,7 @@ npm.cmd --prefix web run build
 .\.venv\Scripts\python.exe -m guard.server
 ```
 
-Open the local address on the configured `GUARD_PORT` (default 8000). For a token-protected server, open the **exact one-time dashboard link** printed in its console within ten minutes. It establishes an eight-hour HttpOnly browser session on 127.0.0.1. Restarting the server issues a fresh link. Existing API clients can continue sending their Guard bearer token. Keep provider configuration, consent and the ledger in the backend checkout. The Windows launch above preserves the ledger. The Bash launcher also preserves the ledger. Reset a simulated day explicitly in Demo controls.
+Open the local address on the configured `GUARD_PORT` (default 8000). For a token-protected server, open the **exact one-time dashboard link** printed in its console within ten minutes. It establishes an eight-hour HttpOnly browser session on 127.0.0.1. Restarting the server issues a fresh link. Existing API clients can continue sending their Herkos bearer token. Keep provider configuration, consent and the ledger in the backend checkout. The Windows launch above preserves the ledger. The Bash launcher also preserves the ledger. Reset a simulated day explicitly in Demo controls.
 
 For a static demo, build with `$env:VITE_USE_MOCK = 'true'` and serve the resulting `web/dist` from an HTTP origin. Rebuild with `false` before returning to FastAPI. Demo email and VoP screens are illustrative fixtures.
 
@@ -51,10 +51,10 @@ All `/api/*` routes share the configured authentication gate (401). Invalid requ
 | POST /api/demo/simulate_api | Isolated synthetic round-trip using MockTransport. Demo only. | Demo controls shows five stage results and the number of MOCK calls. Requires a backend. |
 | POST /api/demo/reset | No body → status=reset. 403 outside demo mode. Clears demo ledger and remittance files, keeps BoC consent, reloads sources. | Explicit confirmation, persistent reset lock and dashboard refresh. Mutation controls are disabled outside demo mode. |
 | GET /boc/callback | Bank redirect parameters → static consent instructions. | Browser/CLI setup flow. The dashboard uses the backend session. |
-| POST /local-session | Local protected launch only. Single-use X-Guard-Login header from the console link and same-origin request → 204 and HttpOnly cookie. Invalid, expired or reused code → 401. | Automatic exchange on first launch. Provider credentials and Guard API token stay on the backend. |
+| POST /local-session | Local protected launch only. Single-use X-Guard-Login header from the console link and same-origin request → 204 and HttpOnly cookie. Invalid, expired or reused code → 401. | Automatic exchange on first launch. Provider credentials and Herkos API token stay on the backend. |
 | GET / and built assets | Static dashboard, or build instructions if web/dist is absent. FastAPI also provides /docs, /redoc and /openapi.json. | Same-origin production entry point. The Vite development server proxies /api to FastAPI. |
 | Jinius OAuth and payable invoices | Client credentials, cached token, retry once after 401, pages of Approved documents and outstanding amounts. LIVE → MOCK on unavailable source. Empty LIVE results use MOCK in demo and stay empty in prod. PDFs are FIXTURE. | Day shows selected Jinius source even when there are zero payable Jinius invoices. Activity shows attempted calls. |
-| BoC OAuth, subscription and account discovery | CLI setup performs consent and activation. Server handles renewal, account selection, cache and LIVE → REPLAY → FIXTURE. Default statement TTL 600 s. Balance is fetched on demand. | Browser calls Guard only. Statement refresh respects server TTL. Reconciliation cannot change the ledger. |
+| BoC OAuth, subscription and account discovery | CLI setup performs consent and activation. Server handles renewal, account selection, cache and LIVE → REPLAY → FIXTURE. Default statement TTL 600 s. Balance is fetched on demand. | Browser calls Herkos only. Statement refresh respects server TTL. Reconciliation cannot change the ledger. |
 | Remittance advice, channel and persistence | JSON or pain.001 XML generated server-side. MOCK channel simulates Processing, validation, Submitted, PendingApproval, Paid, rejection, expiry or failure. Before acknowledgement a stuck request can become unknown. Ledger, requests and journal persist on disk. | Displays channel before confirmation, distinguishes instruction total from payment status and labels simulation. Raw remittance files and internal journal are backend-only. |
 | Email and payee check demos | Local illustrative content at /?screen=email and /?screen=vop. | Reachable through Demo controls in either build. |
 

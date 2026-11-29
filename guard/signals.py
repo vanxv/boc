@@ -178,7 +178,7 @@ def duplicate(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
     prior = [{"amount": p["amount"], "iban": p["iban"]} for p in ctx.supplier_history(sid)
              if number_key(p["reference"]) == key and p["client_id"] == buyer and p.get("invoice_id") != invoice["id"]
              and _paid_same_document(p, year)]
-    prior_today = [{"amount": x["amount"], "iban": x["iban"]} for x in ctx.today[:pos]
+    prior_today = [x for x in ctx.today[:pos]
                    if x.get("client_id", ctx.client_id) == buyer and x["supplier_id"] == sid
                    and number_key(x["invoice_no"]) == key and issue_year(x) == year]
     if not (prior or prior_today):
@@ -188,7 +188,8 @@ def duplicate(invoice: dict, ctx: Context, cfg: dict) -> SignalResult:
                    for o in prior + prior_today)
     msg = text("duplicate_paid" if paid else "duplicate_today", no=no,
                modified=text("duplicate_modified") if modified else "")
-    return SignalResult("duplicate", True, 0, msg, {"paid_before": paid, "modified": modified})
+    return SignalResult("duplicate", True, 0, msg, {"paid_before": paid, "modified": modified,
+                                                   "original_id": prior_today[0]["id"] if prior_today else None})
 
 
 # A phone number needs a phone word in front of it ("tel", "call", ...) or the +357 / 00357 prefix,

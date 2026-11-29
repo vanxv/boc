@@ -15,5 +15,5 @@ async function openDashboard() {
 }
 
 void openDashboard().catch(() => {
-  createRoot(document.getElementById('root')!).render(<p role="alert">Could not open the local session. Restart Guard and open the new dashboard link from its console.</p>)
+  createRoot(document.getElementById('root')!).render(<p role="alert">Could not open the local session. Restart Herkos and open the new dashboard link from its console.</p>)
 })

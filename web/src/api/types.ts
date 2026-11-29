@@ -1,7 +1,8 @@
 export type Channel = 'jinius' | 'email_pdf'
 export type Origin = 'LIVE' | 'REPLAY' | 'MOCK' | 'FIXTURE'
 export type RiskLevel = 'green' | 'yellow' | 'red'
-export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'unknown' | 'cancelled'
+export type PaymentStatus = 'unpaid' | 'pending' | 'paid' | 'unknown' | 'cancelled' | 'reported'
+export type ManualOutcome = Extract<PaymentStatus, 'reported' | 'unknown'>
 export type BatchStatus = 'submitted' | 'executed' | 'partial' | 'failed' | 'unknown'
 // Jinius Remittance stage of a batch (Jinius API Technical Guide): file status, then payment status
 export type JiniusStatus = 'Processing' | 'ValidationSuccessful' | 'Submitted' | 'ValidationFailed' | 'Failed'
@@ -12,12 +13,15 @@ export interface Invoice {
   id: string
   supplier: string
   invoice_no: string
-  /** What Guard pays: invoice total less earlier partial payments. */
+  /** What Herkos pays: invoice total less earlier partial payments. */
   amount: number
   execution_origin?: Origin | null
   revision?: string
   remittance_problem?: string | null
   currency?: string
+  due_date?: string | null
+  original_invoice_id?: string | null
+  manual_details_available?: boolean
   channel: Channel
   origin: Origin
   iban_masked: string
@@ -29,6 +33,7 @@ export interface Invoice {
   action: string
   anomalies: { code: string; text: string; detail?: string }[]
   uses_mock: boolean
+  pdf_url?: string | null   // the invoice's own PDF, served by the backend; null for Jinius invoices
 }
 
 export interface Day {
@@ -90,6 +95,8 @@ export interface GuardApi {
   reloadInvoices(): Promise<Day>
   confirm(id: string): Promise<Invoice>
   cancel(id: string): Promise<Invoice>
+  getManualDetails(id: string, revision: string): Promise<{ iban: string }>
+  recordManualPayment(id: string, revision: string, outcome: ManualOutcome): Promise<Invoice>
   resetDemo(): Promise<void>
   simulateTimeout(on: boolean): Promise<void>
   simulateApi(): Promise<SimulationReport>

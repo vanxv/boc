@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Herkos | Check supplier invoices before you pay</title>
+  <meta name="description" content="Herkos helps small businesses in Cyprus review Jinius invoices and emailed PDFs before paying suppliers. Explore the hackathon prototype.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f7f5ed">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_GB">
+  <meta property="og:title" content="Herkos | Check supplier invoices before you pay">
+  <meta property="og:description" content="See why a €1,840 supplier invoice was stopped in the Herkos demo.">
+  <meta property="og:image" content="/landing/preview.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Herkos flags a demo invoice because the supplier’s IBAN changed.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/landing/landing.css">
+</head>
+<body>
+  <header class="masthead wrap">
+    <a class="wordmark" href="/landing/" aria-label="Herkos home"><img src="/favicon.svg" width="32" height="32" alt="">Herkos</a>
+    <nav aria-label="On this page">
+      <a href="#how-it-works">How it works</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero wrap" aria-labelledby="intro">
+      <div class="intro">
+        <p class="audience">For small businesses in Cyprus</p>
+        <h1 id="intro">Check supplier invoices before you pay.</h1>
+        <p class="intro-copy">Review Jinius invoices and emailed PDFs in one queue. See why an invoice was flagged and what to check before sending a transfer.</p>
+        <a class="primary-link" href="/">Open dashboard</a>
+      </div>
+
+      <figure class="queue">
+        <figcaption class="queue-heading">
+          <span>Payment queue</span>
+          <span class="demo-label">Demo data</span>
+        </figcaption>
+        <div class="queue-body">
+          <div class="invoice-heading">
+            <p><strong>Kyriakou Fresh Dairy Ltd</strong><span class="invoice-reference">INV-K-0471 · Email PDF</span></p>
+            <p class="invoice-total">€1,840.00</p>
+          </div>
+          <div class="invoice-stop">
+            <p class="stop-state">Stopped before payment</p>
+            <p>The IBAN differs from the one used in 14 previous payments to this supplier.</p>
+            <p class="next-action"><strong>Next step</strong> Call the supplier on a verified number.</p>
+          </div>
+          <div class="queue-next">
+            <p>Troodos Spring Water Ltd</p>
+            <p class="review-state">Needs review</p>
+          </div>
+        </div>
+      </figure>
+    </section>
+
+    <section class="case-band" aria-labelledby="case-heading">
+      <div class="case wrap">
+        <div>
+          <h2 id="case-heading">The invoice looked familiar. The IBAN had changed.</h2>
+          <p>In the demo, a forged dairy invoice arrives by email with new bank details. Herkos keeps it out of the payment batch and gives the owner a reason to check.</p>
+          <a class="case-link" href="/?screen=email">View the demo email</a>
+        </div>
+        <dl class="findings">
+          <div>
+            <dt>The PDF itself</dt>
+            <dd>The bank details appear in a different font from the rest of the invoice.</dd>
+          </div>
+          <div>
+            <dt>An independent call</dt>
+            <dd>Use a number from a trusted supplier record. The contact details in the email could have been changed too.</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section id="how-it-works" class="workflow wrap" aria-labelledby="workflow-heading">
+      <h2 id="workflow-heading">From invoice to payment</h2>
+      <ol class="steps">
+        <li><h3>Bring the invoices together</h3><p>Review approved Jinius invoices alongside sample invoices received as PDFs.</p></li>
+        <li><h3>Check the details</h3><p>See changes to bank details, repeat invoices and signs of PDF edits. Herkos shows what triggered each warning.</p></li>
+        <li><h3>Review what goes out</h3><p>Check the recipients and total for the Jinius batch. For eligible PDF invoices, use the manual list to pay in 1bank and record the outcome.</p></li>
+      </ol>
+      <div class="demo-note">
+        <p>Herkos is an independent prototype built for the Bank of Cyprus Fintech Hackathon 7.0. The demo payment channel simulates transfers.</p>
+        <a class="primary-link" href="/">Open dashboard</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer wrap">
+    <p>Herkos · 2026</p>
+    <a href="https://github.com/vanxv/boc">Source on GitHub</a>
+  </footer>
+</body>
+</html>

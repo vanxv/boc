@@ -1,9 +1,15 @@
 import { useState } from 'react'
+import { CircleCheck, CirclePause, FileText, OctagonAlert } from 'lucide-react'
 import { formatAmount } from '@/lib/utils'
 import type { Invoice } from '@/api/types'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger } from './ui/dialog'
-import { risk } from './PaymentSummary'
+
+export const risk = {
+  green: { label: 'Low risk', color: 'bg-success-background text-success', ink: 'text-success', icon: CircleCheck },
+  yellow: { label: 'Needs review', color: 'bg-warning-background text-warning', ink: 'text-warning', icon: CirclePause },
+  red: { label: 'Stopped', color: 'bg-danger-background text-danger', ink: 'text-danger', icon: OctagonAlert },
+} as const
 
 export type Decision = 'confirm' | 'cancel'
 export interface DecisionControls {
@@ -47,7 +53,11 @@ export function RiskCard({ invoice, ...controls }: { invoice: Invoice } & Decisi
     <p className="max-w-prose text-lg font-medium leading-snug">{invoice.line}</p>
     {invoice.uses_mock && <p><strong className="mr-2 rounded border bg-surface px-2 py-1 text-xs">MOCK</strong>Other clients' data is simulated</p>}
     <div className="max-w-prose border-y py-3 text-base"><h4 className="mb-1 font-semibold">Recommendation</h4>
-      <p>{invoice.action}</p></div>
+      <p>{invoice.action}</p>
+    </div>
+    {invoice.pdf_url && <Button asChild size="sm" variant="outline">
+      <a href={invoice.pdf_url} target="_blank" rel="noopener noreferrer"><FileText aria-hidden="true" />Open the invoice PDF</a>
+    </Button>}
     {invoice.anomalies.length > 0 && <div><h4 className="font-semibold">What we see in the file</h4>
       <ul className="mt-2 list-disc space-y-1 pl-5">{invoice.anomalies.map((item, index) =>
         <li key={`${item.code}-${index}`}>{item.text}{item.detail && <p className="text-muted-foreground">{item.detail}</p>}</li>)}</ul>

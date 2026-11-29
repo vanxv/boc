@@ -45,7 +45,7 @@ class RemittanceFile:
     content: str
     media_type: str
     advice_id: str
-    refs: dict[str, list[str]] = field(default_factory=dict)   # paymentReference -> Guard invoice ids
+    refs: dict[str, list[str]] = field(default_factory=dict)   # paymentReference -> Herkos invoice ids
     total: Decimal = Decimal("0")
 
 
@@ -69,7 +69,7 @@ def payment_reference(advice_id: str, attempt: int, n: int) -> str:
 
 
 def buyer_reference(inv: dict) -> str:
-    """Our reference for the invoice (Guard is the buyer's system), at most 35 characters."""
+    """Our reference for the invoice (Herkos is the buyer's system), at most 35 characters."""
     for ref in (inv["id"], (inv.get("jinius_id") or "").replace("-", "")):
         if ref and len(ref) <= MAX_REF:
             return ref

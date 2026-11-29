@@ -141,6 +141,24 @@ export const mockApi: GuardApi = {
     return structuredClone(invoice)
   },
 
+  async getManualDetails() {
+    throw new ApiError(409, 'Verified details are unavailable in the browser demo.')
+  },
+
+  async recordManualPayment(id, revision, outcome) {
+    const state = await getSession()
+    const invoice = findInvoice(state, id)
+    if ((invoice.revision ?? '') !== revision) throw new ApiError(409, 'Invoice details changed. Refresh invoices.')
+    if (invoice.channel !== 'email_pdf' || !(invoice.amount > 0) ||
+        (invoice.payment_status !== outcome && invoice.payment_status !== 'unknown' &&
+          (invoice.risk_level !== 'green' || invoice.payment_status !== 'unpaid'))) {
+      throw new ApiError(409, 'This invoice is unavailable for manual payment recording.')
+    }
+    invoice.payment_status = outcome
+    save(state)
+    return structuredClone(invoice)
+  },
+
   async resetDemo() {
     const state = await freshSession()
     save(state)
@@ -148,7 +166,7 @@ export const mockApi: GuardApi = {
   },
 
   async simulateApi() {
-    throw new ApiError(503, 'API self-check requires the local Guard server.')
+    throw new ApiError(503, 'API self-check requires the local Herkos server.')
   },
 
   async simulateTimeout(on) {

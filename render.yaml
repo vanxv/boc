@@ -1,0 +1,13 @@
+# Render Blueprint: New -> Blueprint -> pick this repository. Free plan, Docker build.
+services:
+  - type: web
+    name: herkos
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /api/day
+    envVars:
+      - key: GUARD_MODE
+        value: demo
+      - key: JINIUS_REMITTANCE
+        value: mock

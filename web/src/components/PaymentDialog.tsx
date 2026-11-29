@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { WalletCards } from 'lucide-react'
 import type { Invoice, Origin } from '@/api/types'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger } from './ui/dialog'
@@ -22,7 +21,7 @@ export function PaymentDialog({ invoices, disabled, onConfirm, channelOrigin }: 
   }
   const unavailable = disabled || !invoices.length
   return <Dialog open={review !== null} onOpenChange={open => setReview(open ? invoices : null)}>
-    <DialogTrigger asChild><Button disabled={unavailable}><WalletCards />Pay ready invoices ({invoices.length})</Button></DialogTrigger>
+    <DialogTrigger asChild><Button size="sm" disabled={unavailable} aria-label={`Review ${invoices.length} ${invoices.length === 1 ? 'payment' : 'payments'} through Jinius`}>Review</Button></DialogTrigger>
     <DialogContent className="max-h-[90vh] overflow-auto">
       <DialogTitle>Confirm batch payment</DialogTitle>
       <DialogDescription>{channelOrigin === 'MOCK' ? 'Simulated Jinius Remittance. No funds will move.' : 'Submit a payment instruction and track its execution status.'}</DialogDescription>

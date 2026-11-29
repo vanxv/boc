@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { CircleCheck, CircleX, Ellipsis, FlaskConical, Mail, RotateCcw, ShieldCheck, Timer, TimerOff } from 'lucide-react'
+import { Activity, CircleCheck, CircleX, Ellipsis, FlaskConical, Mail, RotateCcw, ShieldCheck, Timer, TimerOff } from 'lucide-react'
 import { toast } from 'sonner'
 import { api, USE_MOCK } from '@/api/client'
 import { ApiError, NetworkError } from '@/api/http'
 import type { SimulationReport } from '@/api/types'
 import { Badge } from './ui/badge'
+import { ApiLog } from './ApiLog'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from './ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu'
@@ -16,6 +17,7 @@ interface DemoMenuProps {
   liveChannel: boolean
   disabled: boolean
   resetPending: boolean
+  resetVersion: number
   onSimulateTimeout: (on: boolean) => Promise<boolean>
   onReset: () => Promise<boolean>
 }
@@ -24,12 +26,13 @@ function wasRejected(error: unknown) {
   return error instanceof ApiError && (error.status === 403 || error.status === 404)
 }
 
-export function DemoMenu({ demo, liveChannel, disabled, beginCheck, endCheck, resetPending, onSimulateTimeout, onReset }: DemoMenuProps) {
+export function DemoMenu({ demo, liveChannel, disabled, beginCheck, endCheck, resetPending, resetVersion, onSimulateTimeout, onReset }: DemoMenuProps) {
   const [simulation, setSimulation] = useState<boolean>()
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [resetting, setResetting] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
-  const openingReset = useRef(false)
+  const openingDialog = useRef(false)
+  const [diagnostics, setDiagnostics] = useState(false)
   const [report, setReport] = useState<SimulationReport>()
   const [simulating, setSimulating] = useState(false)
 
@@ -114,16 +117,23 @@ export function DemoMenu({ demo, liveChannel, disabled, beginCheck, endCheck, re
       {simulating && <span role="status">Checking integrations…</span>}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button ref={trigger} type="button" variant="outline" size="sm" aria-label="Demo controls" title="Demo controls">
-            <Ellipsis aria-hidden="true" /><span className="hidden sm:inline">Demo controls</span>
+          <Button ref={trigger} type="button" variant="ghost" size="sm">
+            <Ellipsis className="hidden sm:block" aria-hidden="true" />Tools
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60" onCloseAutoFocus={event => {
-          if (openingReset.current) {
+          if (openingDialog.current) {
             event.preventDefault()
-            openingReset.current = false
+            openingDialog.current = false
           }
         }}>
+          <DropdownMenuItem onSelect={() => {
+            openingDialog.current = true
+            setDiagnostics(true)
+          }}>
+            <Activity aria-hidden="true" />Diagnostics
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem asChild>
             <a href="/?screen=email"><Mail aria-hidden="true" />View demo email</a>
           </DropdownMenuItem>
@@ -142,13 +152,23 @@ export function DemoMenu({ demo, liveChannel, disabled, beginCheck, endCheck, re
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem disabled={liveChannel || disabled || demo?.enabled === false} onSelect={() => {
-            openingReset.current = true
+            openingDialog.current = true
             setConfirmOpen(true)
           }}>
             <RotateCcw aria-hidden="true" />Reset demo
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <Dialog open={diagnostics} onOpenChange={setDiagnostics}>
+        <DialogContent className="max-w-2xl" onCloseAutoFocus={event => {
+          event.preventDefault()
+          trigger.current?.focus()
+        }}>
+          <DialogTitle>Diagnostics</DialogTitle>
+          <DialogDescription>Recent calls to Jinius and Bank of Cyprus.</DialogDescription>
+          <ApiLog resetVersion={resetVersion} />
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!report} onOpenChange={open => { if (!open) setReport(undefined) }}>
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto" onCloseAutoFocus={event => {
           event.preventDefault()

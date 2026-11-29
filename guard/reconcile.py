@@ -2,7 +2,7 @@
 
 An invoice is matched by a DEBIT row with the same currency and amount whose reference contains
 the invoice number (case, spaces and punctuation ignored). Covers invoices the owner pays by hand
-in 1bank and those Guard sent through Remittance (a paid one missing from the statement is flagged).
+in 1bank and those Herkos sent through Remittance (a paid one missing from the statement is flagged).
 """
 from __future__ import annotations
 
@@ -35,6 +35,7 @@ def reconcile(invoices: list[dict], ledger: Ledger, rows: list[dict]) -> dict:
             continue
         hits = [n for n, r in enumerate(debits)
                 if r.get("currency") == inv["currency"] and q(r["amount"]) == q(inv["amount"])
+                and (not inv.get("date") or (r.get("date") and r["date"][:10] >= inv["date"][:10]))
                 and _reference_matches(inv["invoice_no"], r.get("reference"))]
         candidates.append((inv, status, hits))
         for n in hits:
@@ -45,7 +46,7 @@ def reconcile(invoices: list[dict], ledger: Ledger, rows: list[dict]) -> dict:
         items.append({
             "id": inv["id"], "invoice_no": inv["invoice_no"], "payment_status": status,
             "match": match, "date": debits[hits[0]]["date"] if match == MATCHED else None,
-            # Guard says paid, the bank shows nothing: the one case that needs a human at once
+            # Herkos says paid, the bank shows nothing: the one case that needs a human at once
             "execution_origin": origin,
             "alert": status == PAID and match == UNMATCHED and origin != "MOCK",
         })

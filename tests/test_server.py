@@ -63,6 +63,8 @@ def test_day_matches_fixture_and_summary(client):
             "payment_status", "score", "line", "action", "anomalies", "uses_mock"} <= set(inv)
     assert {i["origin"] for i in body["invoices"] if i["channel"] == "jinius"} == {"MOCK"}
     assert {i["origin"] for i in body["invoices"] if i["channel"] == "email_pdf"} == {"FIXTURE"}
+    assert next(i for i in body["invoices"] if i["invoice_no"] == "NCR-715")["due_date"] == "2026-12-24"
+    assert next(i for i in body["invoices"] if i["id"] == "PDF-8")["original_invoice_id"] == "PDF-2"
 
 
 def test_red_forgery_uses_mock(client):
@@ -70,7 +72,7 @@ def test_red_forgery_uses_mock(client):
     assert red["risk_level"] == "red" and red["uses_mock"] is True and red["anomalies"]
 
 
-def test_no_full_iban_in_any_response(client, ids):
+def test_no_full_iban_in_dashboard_or_mutation_responses(client, ids):
     fixture = json.loads((ROOT / "data/fixtures/invoices_today.json").read_text())
     sup = json.loads((ROOT / "data/fixtures/suppliers.json").read_text())
     full = {ib.normalize(i["iban"]) for i in fixture["invoices"] if i.get("iban")}
@@ -84,6 +86,35 @@ def test_no_full_iban_in_any_response(client, ids):
     for text in bodies:
         for iban in full:
             assert iban not in text.replace(" ", "")
+
+
+def test_manual_payment_details_and_owner_outcome(client, ids, clock, tmp_path):
+    rows = invoices(client)
+    manual = rows[ids["pdf_green"]]
+    path = f"/api/invoices/{manual['id']}"
+    revision = manual["revision"]
+    assert manual["manual_details_available"]
+    details = client.get(f"{path}/manual-details", params={"revision": revision})
+    assert details.status_code == 200
+    assert details.headers["cache-control"] == "no-store"
+    assert ib.masked(details.json()["iban"]) == manual["iban_masked"]
+    assert err(client.get(f"{path}/manual-details", params={"revision": "stale"})) == "invoice_changed"
+    red = rows[ids["red"]]
+    assert client.get(f"/api/invoices/{red['id']}/manual-details", params={"revision": red["revision"]}).status_code == 409
+    jinius = rows[ids["jinius"]]
+    assert err(client.post(f"/api/invoices/{jinius['id']}/manual-payment",
+                           json={"revision": jinius["revision"], "outcome": "reported"})) == "manual_channel_required"
+
+    unknown = client.post(f"{path}/manual-payment", json={"revision": revision, "outcome": "unknown"})
+    assert unknown.json()["payment_status"] == "unknown"
+    assert client.get(f"{path}/manual-details", params={"revision": revision}).status_code == 409
+    reported = client.post(f"{path}/manual-payment", json={"revision": revision, "outcome": "reported"})
+    assert reported.json()["payment_status"] == "reported"
+    assert details.json()["iban"] not in reported.text
+    retry = client.post(f"{path}/manual-payment", json={"revision": revision, "outcome": "reported"})
+    assert retry.status_code == 200
+    restarted = TestClient(create_app(Settings(state_dir=tmp_path), clock))
+    assert invoices(restarted)[manual["id"]]["payment_status"] == "reported"
 
 
 def test_confirm_yellow_becomes_green(client, ids):
@@ -345,3 +376,30 @@ def test_statement_requires_a_whole_reference_and_unique_invoice():
 def test_demo_changes_require_trusted_browser_origin(client):
     assert client.post("/api/demo/reset", headers={"Origin": "https://unrelated.invalid"}).status_code == 403
     assert client.post("/api/demo/simulate_api", headers={"Origin": "http://localhost:5173"}).status_code == 200
+
+
+def test_invoice_pdf_is_served_inline(client, ids):
+    inv = invoices(client)[ids["red"]]
+    assert inv["pdf_url"] == f"/api/invoices/{ids['red']}/pdf"
+    r = client.get(inv["pdf_url"])
+    assert r.status_code == 200 and r.headers["content-type"] == "application/pdf"
+    assert r.headers["content-disposition"] == 'inline; filename="INV-K-0471.pdf"'   # not the "forged" file name
+    assert r.content.startswith(b"%PDF") and r.content.count(b"%%EOF") == 2   # the forged, appended file
+
+
+def test_jinius_invoice_has_no_pdf(client, ids):
+    assert invoices(client)[ids["jinius"]]["pdf_url"] is None
+    r = client.get(f"/api/invoices/{ids['jinius']}/pdf")
+    assert r.status_code == 404 and err(r) == "no_pdf"
+
+
+def test_pdf_of_unknown_invoice_is_404(client):
+    r = client.get("/api/invoices/nope/pdf")
+    assert r.status_code == 404 and err(r) == "unknown_invoice"
+
+
+def test_pdf_outside_the_pdf_folder_is_never_served(client, ids):
+    state = client.app.state.guard
+    state.find(ids["red"])["pdf"] = "data/fixtures/emails.json"   # inside the repo, outside data/pdfs
+    r = client.get(f"/api/invoices/{ids['red']}/pdf")
+    assert r.status_code == 404 and err(r) == "no_pdf"

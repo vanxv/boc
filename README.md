@@ -151,3 +151,17 @@ Screens of the demo scenario (the email and the payee check are served by the we
 
 Code, sample data, mockups and design: [CC BY-SA 4.0](LICENSE). Independent
 prototype; not an official Bank of Cyprus or Jinius application.
+
+## Deploy to Render (free)
+
+The repository ships a `Dockerfile` (builds the dashboard, then FastAPI serves it with the API) and a
+`render.yaml` Blueprint.
+
+1. Push the branch to GitHub.
+2. Render → **New → Blueprint** → pick the repository (or **New → Web Service**, runtime *Docker*, plan *Free*).
+3. Open `https://<service>.onrender.com` — the dashboard works on phones as well.
+
+It runs in demo mode: BoC data comes from the recorded replay, Jinius invoices from the stub, and
+payments are simulated. No secrets are needed. The free plan sleeps after 15 minutes without
+traffic (first request takes about a minute) and its disk is reset on every restart, so the demo
+starts over. Anyone with the link can use the demo controls.

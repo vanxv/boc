@@ -337,7 +337,7 @@ def _with(ctx, inv, **changes):
 
 
 def test_red_case_names_the_fraudsters_phone_and_sends_the_owner_to_the_reference_number(day):
-    """Scenario "confirm by phone": the email says call +357 99 412 337. Guard says call the Jinius number."""
+    """Scenario "confirm by phone": the email says call +357 99 412 337. Herkos says call the Jinius number."""
     ctx, inv = day
     d = assess(inv["red_forgery"], ctx)
     assert "phone_mismatch" in fired(d)

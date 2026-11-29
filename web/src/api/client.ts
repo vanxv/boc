@@ -15,6 +15,8 @@ const serverApi: GuardApi = {
   getDay: () => requestJson('/api/day'),
   confirm: (id) => requestJson(`/api/invoices/${encodeURIComponent(id)}/confirm`, post),
   cancel: (id) => requestJson(`/api/invoices/${encodeURIComponent(id)}/cancel`, post),
+  getManualDetails: (id, revision) => requestJson(`/api/invoices/${encodeURIComponent(id)}/manual-details?revision=${encodeURIComponent(revision)}`),
+  recordManualPayment: (id, revision, outcome) => requestJson(`/api/invoices/${encodeURIComponent(id)}/manual-payment`, postJson({ revision, outcome })),
   async resetDemo() {
     await request('/api/demo/reset', post)
   },
