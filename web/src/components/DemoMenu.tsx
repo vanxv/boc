@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Ellipsis, Mail, RotateCcw, ShieldCheck, Timer, TimerOff } from 'lucide-react'
 import { toast } from 'sonner'
-import { USE_MOCK } from '@/api/client'
 import { ApiError, NetworkError } from '@/api/http'
-import { getMockTimeoutSimulation } from '@/api/mock'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from './ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from './ui/dropdown-menu'
 
 interface DemoMenuProps {
+  demo?: { enabled: boolean; simulate_timeout: boolean }
   disabled: boolean
   resetPending: boolean
   onSimulateTimeout: (on: boolean) => Promise<boolean>
@@ -20,21 +19,14 @@ function wasRejected(error: unknown) {
   return error instanceof ApiError && (error.status === 403 || error.status === 404)
 }
 
-export function DemoMenu({ disabled, resetPending, onSimulateTimeout, onReset }: DemoMenuProps) {
+export function DemoMenu({ demo, disabled, resetPending, onSimulateTimeout, onReset }: DemoMenuProps) {
   const [simulation, setSimulation] = useState<boolean>()
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [resetting, setResetting] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const openingReset = useRef(false)
 
-  useEffect(() => {
-    if (!USE_MOCK) return
-    let active = true
-    void getMockTimeoutSimulation().then(on => {
-      if (active) setSimulation(on)
-    }).catch(() => {})
-    return () => { active = false }
-  }, [])
+  useEffect(() => { setSimulation(demo?.simulate_timeout) }, [demo])
 
   async function simulateTimeout(on: boolean) {
     try {
@@ -65,7 +57,6 @@ export function DemoMenu({ disabled, resetPending, onSimulateTimeout, onReset }:
         toast.error('A payment or demo update is in progress. Try again.')
         return
       }
-      setSimulation(USE_MOCK ? await getMockTimeoutSimulation().catch(() => undefined) : undefined)
       setConfirmOpen(false)
       toast.success('Demo reset')
     } catch (error) {
@@ -111,14 +102,14 @@ export function DemoMenu({ disabled, resetPending, onSimulateTimeout, onReset }:
             <a href="/?screen=vop"><ShieldCheck aria-hidden="true" />View payee check</a>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem disabled={disabled || resetPending} onSelect={() => void simulateTimeout(true)}>
+          <DropdownMenuItem disabled={disabled || demo?.enabled === false || resetPending} onSelect={() => void simulateTimeout(true)}>
             <Timer aria-hidden="true" />Enable timeout simulation
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={disabled || resetPending} onSelect={() => void simulateTimeout(false)}>
+          <DropdownMenuItem disabled={disabled || demo?.enabled === false || resetPending} onSelect={() => void simulateTimeout(false)}>
             <TimerOff aria-hidden="true" />Disable timeout simulation
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem disabled={disabled} onSelect={() => {
+          <DropdownMenuItem disabled={disabled || demo?.enabled === false} onSelect={() => {
             openingReset.current = true
             setConfirmOpen(true)
           }}>

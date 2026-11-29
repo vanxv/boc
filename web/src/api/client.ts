@@ -11,6 +11,7 @@ function postJson(body: object): RequestInit {
 }
 
 const serverApi: GuardApi = {
+  reloadInvoices: () => requestJson('/api/day/refresh', post),
   getDay: () => requestJson('/api/day'),
   confirm: (id) => requestJson(`/api/invoices/${encodeURIComponent(id)}/confirm`, post),
   cancel: (id) => requestJson(`/api/invoices/${encodeURIComponent(id)}/cancel`, post),
@@ -20,10 +21,12 @@ const serverApi: GuardApi = {
   async simulateTimeout(on) {
     await request('/api/demo/simulate_timeout', postJson({ on }))
   },
-  pay: (ids, requestId) => requestJson('/api/pay', postJson({ ids, request_id: requestId })),
+  pay: (ids, requestId, revisions) => requestJson('/api/pay', postJson({ ids, request_id: requestId, revisions })),
   payLookup: (requestId) => requestJson(`/api/pay/${encodeURIComponent(requestId)}`),
   batchStatus: (id) => requestJson(`/api/batches/${encodeURIComponent(id)}`),
   getLog: () => requestJson('/api/log'),
+  getBalance: () => requestJson('/api/boc/balance'),
+  getReconciliation: () => requestJson('/api/reconciliation'),
   getStatement: () => requestJson('/api/boc/statement'),
 }
 

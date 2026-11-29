@@ -1,0 +1,15 @@
+Jinius Guard
+Copyright (c) 2026 the Jinius Guard team (BoC Fintech Hackathon 7.0)
+
+The code, sample data, mockups and design in this repository are licensed under the
+Creative Commons Attribution-ShareAlike 4.0 International License (CC BY-SA 4.0).
+
+You are free to share and adapt this material for any purpose, even commercially, as long as
+you give appropriate credit, indicate if changes were made, and distribute your contributions
+under the same license.
+
+Full legal code: https://creativecommons.org/licenses/by-sa/4.0/legalcode
+Summary:         https://creativecommons.org/licenses/by-sa/4.0/
+
+Third-party components keep their own licenses (for example web/src/components/ui/LICENSE and
+the packages listed in requirements.txt and web/package.json).

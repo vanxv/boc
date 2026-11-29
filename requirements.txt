@@ -7,3 +7,4 @@ uvicorn==0.54.0
 python-dotenv==1.2.4
 httpx==0.29.0
 python-multipart==0.0.34
+tzdata==2026.6; sys_platform == "win32"

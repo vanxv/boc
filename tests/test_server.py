@@ -301,3 +301,32 @@ def test_executed_payment_enters_history_without_flagging_itself(client, ids):
     after = invoices(client)[ids["jinius"]]
     assert before == "green" and after["risk_level"] == "green"
     assert not any(a["code"].startswith("duplicate") for a in after["anomalies"])
+
+def test_protected_local_dashboard_session(tmp_path):
+    cfg = Settings(api_token="local-test", state_dir=tmp_path)
+    client = TestClient(create_app(cfg, browser_code="one-use"), base_url="http://127.0.0.1:8000")
+    headers = {"Origin": "http://127.0.0.1:8000", "X-Guard-Login": "one-use"}
+    assert client.get("/api/day").status_code == 401
+    assert client.post("/local-session", headers={**headers, "Origin": "http://elsewhere.test"}).status_code == 401
+    response = client.post("/local-session", headers=headers)
+    assert response.status_code == 204 and "HttpOnly" in response.headers["set-cookie"]
+    assert client.post("/local-session", headers=headers).status_code == 401
+    assert client.get("/api/day").status_code == 200
+    assert client.post("/api/demo/simulate_timeout", json={"on": True}).status_code == 401
+    assert client.post("/api/demo/simulate_timeout", headers=headers, json={"on": True}).status_code == 200
+
+def test_refresh_preserves_decisions_payments_and_demo_mode(client, ids):
+    client.post(f"/api/invoices/{ids['red']}/cancel")
+    client.post("/api/pay", json={"request_id": rid(), "ids": [ids["jinius"]]})
+    client.post("/api/demo/simulate_timeout", json={"on": True})
+    body = client.post("/api/day/refresh").json()
+    assert body["demo"] == {"enabled": True, "simulate_timeout": True}
+    statuses = {i["id"]: i["payment_status"] for i in body["invoices"]}
+    assert statuses[ids["red"]] == "cancelled" and statuses[ids["jinius"]] == "pending"
+
+def test_submit_uses_reviewed_invoice_revision(client, ids):
+    item = invoices(client)[ids["jinius"]]
+    data = {"ids": [item["id"]], "request_id": rid(), "revisions": {item["id"]: "older"}}
+    assert client.post("/api/pay", json=data).json()["rejected"] == [{"id": item["id"], "reason": "invoice_changed"}]
+    data.update(request_id=rid(), revisions={item["id"]: item["revision"]})
+    assert client.post("/api/pay", json=data).json()["status"] == "submitted"

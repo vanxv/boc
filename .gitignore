@@ -1,6 +1,7 @@
 # Team working documents (brief, pitch, review, research): not published
 *.md
 !/README.md
+!/docs/integration-handoff.md
 
 # Python
 .venv/

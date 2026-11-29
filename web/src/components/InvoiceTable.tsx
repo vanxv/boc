@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
+import { formatAmount } from '@/lib/utils'
 import type { Invoice, PaymentStatus, RiskLevel } from '@/api/types'
 import { Card } from './ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from './ui/table'
@@ -7,7 +8,7 @@ import { risk } from './PaymentSummary'
 
 import { RiskCard, type DecisionControls } from './RiskCard'
 
-const money = new Intl.NumberFormat('en-IE', { style: 'currency', currency: 'EUR' })
+
 const rank = { red: 0, yellow: 1, green: 2 }
 const status: Record<PaymentStatus, string> = {
   unpaid: 'Unpaid', paid: 'Paid', pending: 'Pending', cancelled: 'Not paying (cancelled by owner)',
@@ -15,7 +16,7 @@ const status: Record<PaymentStatus, string> = {
 }
 const finished = (i: Invoice) => i.payment_status === 'paid' || i.payment_status === 'cancelled'
 
-export function InvoiceTable({ invoices, uncertainIds, ...controls }: { invoices: Invoice[]; uncertainIds: string[] } & DecisionControls) {
+export function InvoiceTable({ invoices, uncertainIds, simulated, ...controls }: { invoices: Invoice[]; uncertainIds: string[]; simulated: boolean } & DecisionControls) {
   const [filter, setFilter] = useState<RiskLevel | 'all'>('all')
   const [selectedId, select] = useState<string>()
   const counts: Record<RiskLevel | 'all', number> = { all: invoices.length, red: 0, yellow: 0, green: 0 }
@@ -54,10 +55,9 @@ export function InvoiceTable({ invoices, uncertainIds, ...controls }: { invoices
         <TableCell><strong className="block font-semibold">{i.supplier}</strong><span className="text-sm text-muted-foreground">{i.invoice_no}</span></TableCell>
         <TableCell className="whitespace-nowrap">{i.channel === 'jinius' ? 'Jinius' : 'Email PDF'}</TableCell>
         <TableCell><span className="text-sm font-medium text-muted-foreground">{i.origin}</span></TableCell>
-        <TableCell className="text-right tabular-nums"><span className="font-semibold">{money.format(i.amount)}</span>
-          {i.credit_notes.length > 0 && <span className="block text-xs text-muted-foreground">after credit note</span>}</TableCell>
+        <TableCell className="text-right font-semibold tabular-nums">{formatAmount(i.amount, i.currency)}</TableCell>
         <TableCell><span className={`whitespace-nowrap rounded-md px-2 py-1 font-medium ${risk[i.risk_level].color}`}>{risk[i.risk_level].label}</span></TableCell>
-        <TableCell className={i.payment_status === 'unknown' ? 'text-warning' : ''}>{uncertainIds.includes(i.id) ? 'Sending — outcome unknown' : status[i.payment_status]}</TableCell>
+        <TableCell className={i.payment_status === 'unknown' ? 'text-warning' : ''}>{uncertainIds.includes(i.id) ? 'Sending — outcome unknown' : (simulated && ['paid', 'pending', 'unknown'].includes(i.payment_status) ? 'Simulated · ' : '') + status[i.payment_status]}</TableCell>
         <TableCell><button aria-label={`View invoice ${i.invoice_no}`} aria-expanded={selectedId === i.id}
           className="grid size-7 cursor-pointer place-items-center rounded-md text-primary hover:bg-muted">{selectedId === i.id ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</button></TableCell>
       </TableRow>

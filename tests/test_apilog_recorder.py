@@ -98,4 +98,5 @@ def test_api_log_endpoint_order_limit_and_reset(day, tmp_path):
     assert len(body) == 50 and body[0]["ms"] == 59 and body[1]["ms"] == 58
     assert IBAN not in client.get("/api/log").text
     assert client.post("/api/demo/reset").status_code == 200
-    assert client.get("/api/log").json() == []
+    assert [(entry["path"], entry["origin"]) for entry in client.get("/api/log").json()] == [
+        ("/v3/invoices/payable", "MOCK")]

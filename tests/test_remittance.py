@@ -196,7 +196,8 @@ def test_all_payments_failed_makes_invoices_payable_again_with_the_same_advice_i
     assert batch(c, first["batch_id"]) == {"status": "failed", "jinius_status": "Failed"}
     assert status_of(c, ids["coffee"]) == "unpaid"          # Jinius says no money moved
     again = pay(c, ids["coffee"])
-    assert again["batch_id"] == first["batch_id"]           # allowed only because all payments Failed
+    assert again["batch_id"] != first["batch_id"]
+    assert batch(c, first["batch_id"])["status"] == "failed"
     assert ch.files[1].advice_id == first["batch_id"]
     assert set(ch.files[0].refs).isdisjoint(ch.files[1].refs)   # payment references stay unique
 
@@ -216,7 +217,8 @@ def test_rejected_or_expired_payment_is_unpaid_and_the_rest_is_paid(scripted, id
     body = pay(c, ids["coffee"], ids["paper"])
     refs = sorted(ch.files[0].refs)
     ch.answer = lambda f: rm.ChannelStatus(rm.SUBMITTED, rm.COMPLETED, {refs[0]: "Paid", refs[1]: "RejectedByUser"})
-    assert batch(c, body["batch_id"]) == {"status": "partial", "jinius_status": "RejectedByUser"}
+    assert batch(c, body["batch_id"]) == {"status": "partial", "jinius_status": "RejectedByUser",
+                                           "unpaid_ids": ch.files[0].refs[refs[1]]}
     paid_id, back_id = ch.files[0].refs[refs[0]][0], ch.files[0].refs[refs[1]][0]
     assert status_of(c, paid_id) == "paid" and status_of(c, back_id) == "unpaid"
     second = pay(c, back_id)

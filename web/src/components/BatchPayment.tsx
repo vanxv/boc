@@ -1,4 +1,4 @@
-import type { Invoice } from '@/api/types'
+import type { Invoice, Origin } from '@/api/types'
 import type { useBatchPayment } from '@/useBatchPayment'
 import { eur, PaymentDialog } from './PaymentDialog'
 import { Button } from './ui/button'
@@ -29,6 +29,9 @@ const resultTone = {
 }
 const reasons: Record<string, string> = {
   channel_email_pdf_pay_in_1bank: 'Email PDF invoices must be paid manually in 1bank.',
+  invalid_amount: 'The amount must be greater than zero.',
+  unsupported_currency: 'Remittance supports EUR only.',
+  invoice_changed: 'The invoice changed after review. Review the updated details.',
   unknown_invoice: 'Invoice not found.',
   risk_red: 'Stopped before payment.',
   risk_yellow: 'Supplier details need review.',
@@ -42,27 +45,31 @@ const reasons: Record<string, string> = {
   duplicate_document_in_flight: 'The same invoice is already being paid.',
 }
 
-export function BatchPayment({ invoices, batch, disabled }: {
-  invoices: Invoice[]; batch: ReturnType<typeof useBatchPayment>; disabled: boolean
+export function BatchPayment({ invoices, batch, disabled, channelOrigin }: {
+  invoices: Invoice[]; batch: ReturnType<typeof useBatchPayment>; disabled: boolean; channelOrigin?: Origin
 }) {
   const { payment, submit } = batch
   const response = payment?.response
   const unpaid = invoices.filter(i => i.risk_level === 'green' && i.payment_status === 'unpaid')
-  const eligible = unpaid.filter(i => i.channel === 'jinius' && !payment?.held.includes(i.id))
+  const eligible = unpaid.filter(i => i.channel === 'jinius' && !i.remittance_problem && (i.currency ?? 'EUR') === 'EUR' && i.amount > 0 && !payment?.held.includes(i.id))
   const manual = unpaid.filter(i => i.channel === 'email_pdf')
   return <Card className="space-y-3 px-5 py-4 shadow-none">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-xl font-semibold">Batch payment</h2>
-      <PaymentDialog invoices={eligible} disabled={disabled || batch.locked} onConfirm={ids => void submit(ids)} />
+      <PaymentDialog channelOrigin={channelOrigin} invoices={eligible.slice(0, 100)} disabled={disabled || batch.locked} onConfirm={reviewed =>
+        void submit(reviewed.map(i => i.id), false, Object.fromEntries(reviewed.map(i => [i.id, i.revision ?? ''])))} />
     </div>
+    {eligible.length > 100 && <p className="text-sm">Review up to 100 invoices per instruction. Remaining invoices stay in the queue.</p>}
+    {unpaid.some(i => i.remittance_problem) && <ul className="text-sm">{unpaid.filter(i => i.remittance_problem).map(i =>
+      <li key={i.id}>{i.invoice_no} · {reasons[i.remittance_problem!] ?? 'Unavailable for remittance'}</li>)}</ul>}
     {payment && <section aria-label="Payment result" className="space-y-2 border-t pt-3 text-sm">
-      <p role="status" className={`rounded-sm px-3 py-2 text-base font-semibold ${response ? resultTone[response.status] : batch.sending ? resultTone.submitted : resultTone.unknown}`}>{response ? (response.status === 'submitted' && response.jinius_status && stages[response.jinius_status]) || statuses[response.status] : batch.sending ? 'Sending payment…' : 'Sending — outcome unknown'}</p>
+=======
       {!!response?.jinius_errors?.length && <p className="text-danger">Jinius: {response.jinius_errors.join('; ')}</p>}
       {batch.pollError && <p>Unable to verify payment status. Checking again automatically.</p>}
       {batch.retry && <Button variant="outline" disabled={disabled || batch.sending} onClick={() => void submit(payment.ids, true)}>Send again</Button>}
       {response && <>
         {response.status !== 'rejected' && <>
-          <p>Total <strong>{eur.format(response.total)}</strong></p>
+          <p>Instruction total <strong>{eur.format(response.total)}</strong></p>
           <ul className="max-w-xl divide-y">{response.recipients.map((item, index) => <li key={index} className="flex justify-between gap-4 py-1"><span>{item.supplier}</span><span className="font-medium tabular-nums">{eur.format(item.amount)}</span></li>)}</ul>
           {response.channel_origin === 'MOCK' && <p className="font-medium">Payment execution simulated</p>}
           {response.channel_origin === 'LIVE' && <p className="font-medium">Sent to Jinius Remittance (integration environment)</p>}

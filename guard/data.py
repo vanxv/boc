@@ -31,6 +31,7 @@ class Context:
     network_origin: str = "MOCK"
     today: list[dict] = field(default_factory=list)  # all invoices of the payment day (for duplicates)
     root: Path = ROOT
+    jinius_origin: str | None = None
 
     def supplier_history(self, supplier_id: str) -> list[dict]:
         return [p for p in self.history if p["supplier_id"] == supplier_id and p["client_id"] == self.client_id]

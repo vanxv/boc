@@ -64,10 +64,6 @@ function timeoutSimulationEnabled(state: MockSession) {
   return state.simulateTimeout ?? (new URLSearchParams(location.search).get('simulate') === 'unknown')
 }
 
-export async function getMockTimeoutSimulation() {
-  return timeoutSimulationEnabled(await getSession())
-}
-
 function save(state: MockSession) {
   sessionStorage.setItem(sessionKey, JSON.stringify(state))
 }
@@ -103,12 +99,16 @@ function rejectionReason(invoice: Invoice | undefined) {
 }
 
 export const mockApi: GuardApi = {
+  reloadInvoices: () => mockApi.getDay(),
   async getDay() {
     const state = await getSession()
     settleBatches(state)
     state.day.summary.stopped_amount = state.day.invoices
       .filter(i => i.payment_status === 'cancelled')
       .reduce((sum, i) => Math.round((sum + i.amount) * 100) / 100, 0)
+    state.day.jinius_origin = 'MOCK'
+    state.day.channel_origin = 'MOCK'
+    state.day.demo = { enabled: true, simulate_timeout: timeoutSimulationEnabled(state) }
     return structuredClone(state.day)
   },
 
@@ -217,5 +217,14 @@ export const mockApi: GuardApi = {
   },
 
   getLog: () => requestJson('/mock/log.json'),
+  getBalance: async () => ({ origin: 'FIXTURE', rows: [] }),
+  async getReconciliation() {
+    const { invoices } = await mockApi.getDay()
+    const items = invoices.filter(i => i.payment_status !== 'cancelled').map(i => ({
+      id: i.id, invoice_no: i.invoice_no, payment_status: i.payment_status,
+      match: 'unmatched' as const, date: null, alert: i.payment_status === 'paid',
+    }))
+    return { origin: 'FIXTURE', items, unexplained_debits: 0, summary: { matched: 0, ambiguous: 0, unmatched: items.length } }
+  },
   getStatement: async () => ({ origin: 'FIXTURE', used_in_decision: false, fetched_at: null, cached: false, rows: [] }),
 }

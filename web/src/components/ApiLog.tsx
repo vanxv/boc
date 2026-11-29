@@ -33,7 +33,7 @@ function latestCalls(entries: LogEntry[]) {
       if (recent) recent.count++
       else groups.push({ entry, timestamp, count: 1, call })
     })
-  return groups.slice(0, 30).map(({ entry, timestamp, count }) => {
+  return groups.map(({ entry, timestamp, count }) => {
     const { ts, service, method, path, status, ms, origin } = entry
     const signature = JSON.stringify([ts, service, method, path, status, ms, origin, count])
     const occurrence = (occurrences.get(signature) ?? 0) + 1
@@ -129,8 +129,8 @@ export function ApiLog({ resetVersion }: { resetVersion: number }) {
                       <span className="font-semibold">{method}</span>{' '}{path}
                     </p>
                     <div className="flex flex-wrap items-center gap-2 text-sm tabular-nums">
-                      <span className={cn('font-semibold', status >= 500 ? 'text-danger' : status >= 400 ? 'text-warning' : status >= 200 && status < 300 ? 'text-success' : 'text-muted-foreground')}>
-                        <span className="sr-only">HTTP status </span>{status}
+                      <span className={cn('font-semibold', status === 0 || status >= 500 ? 'text-danger' : status >= 400 ? 'text-warning' : status >= 200 && status < 300 ? 'text-success' : 'text-muted-foreground')}>
+                        {status === 0 ? 'No response' : <><span className="sr-only">HTTP status </span>{status}</>}
                       </span>
                       <span className="text-muted-foreground">{ms} ms</span>
                       {count > 1 && <span className="text-muted-foreground" title={`${count} identical calls in a row`}>×{count}</span>}

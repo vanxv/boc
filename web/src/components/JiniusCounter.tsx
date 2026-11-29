@@ -1,12 +1,12 @@
 import { Copy } from 'lucide-react'
 import { toast } from 'sonner'
-import type { Day } from '@/api/types'
+import type { Day, Origin } from '@/api/types'
 import { Button } from './ui/button'
 import { Card } from './ui/card'
 
 const inviteLink = 'https://business.jinius.com.cy/'
 
-export function JiniusCounter({ counter: { outside, total } }: { counter: Day['jinius_counter'] }) {
+export function JiniusCounter({ counter: { outside, total }, source, count }: { counter: Day['jinius_counter']; source?: Origin; count: number }) {
   const connected = total - outside
   const connectedPercent = total > 0 ? (connected / total) * 100 : 0
 
@@ -24,7 +24,7 @@ export function JiniusCounter({ counter: { outside, total } }: { counter: Day['j
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold">{outside} of {total} suppliers are not on Jinius</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Invite your suppliers to streamline future payments.</p>
+          <p className="mt-1 text-sm text-muted-foreground">{count} Jinius invoices{source && ' · ' + source}</p>
         </div>
         <Button type="button" variant="outline" size="sm" onClick={copyInviteLink}>
           <Copy aria-hidden="true" />Copy invite link

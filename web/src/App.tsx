@@ -14,6 +14,7 @@ import { JiniusCounter } from '@/components/JiniusCounter'
 import { PaymentSummary } from '@/components/PaymentSummary'
 import { EmailDemo } from '@/components/demo/EmailDemo'
 import { VoPDemo } from '@/components/demo/VoPDemo'
+import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { useDay } from '@/hooks/useDay'
 
@@ -28,7 +29,7 @@ export default function App() {
 }
 
 function Dashboard() {
-  const { snapshot, loadFailed, busy, begin, end, refreshDay } = useDay()
+  const { snapshot, unauthorized, loadFailed, busy, begin, end, refreshDay } = useDay()
   const batch = useBatchPayment(refreshDay, begin, end)
   const [resetVersion, setResetVersion] = useState(0)
 
@@ -47,6 +48,7 @@ function Dashboard() {
   function simulateTimeout(on: boolean) {
     return runDemoUpdate(() => tryPaymentMutation(async () => {
       await api.simulateTimeout(on)
+      await refreshDay()
       return true
     }))
   }
@@ -104,13 +106,13 @@ function Dashboard() {
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {USE_MOCK && <span className="rounded-md border bg-muted px-3 py-1.5 text-xs font-bold tracking-widest">DEMO DATA</span>}
-          <DemoMenu disabled={!snapshot || loadFailed || busy} resetPending={batch.resetPending} onSimulateTimeout={simulateTimeout} onReset={resetDemo} />
+          <DemoMenu demo={snapshot?.day.demo} disabled={!snapshot || loadFailed || busy} resetPending={batch.resetPending} onSimulateTimeout={simulateTimeout} onReset={resetDemo} />
         </div>
       </div>
     </header>
     <main className="mx-auto w-full max-w-[1512px] flex-1 px-5 py-6 lg:px-9">
       {loadFailed && <div role="alert" className="mb-5 rounded-lg border bg-warning-background p-4 text-warning">
-        {USE_MOCK ? 'Could not load demo data' : 'Server offline — data may be out of date'}
+        {unauthorized ? 'Access required. Open the dashboard link from the local Guard console.' : USE_MOCK ? 'Could not load demo data' : 'Server offline — data may be out of date'}
         {snapshot && <p>Last updated {snapshot.loadedAt.toLocaleString('en-GB', { timeZone: 'Europe/Nicosia' })}</p>}
       </div>}
       {batch.resetPending && !busy && <p role="alert" className="mb-5 rounded-lg border bg-warning-background p-4 text-warning">
@@ -118,16 +120,20 @@ function Dashboard() {
       </p>}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-semibold tracking-tight">Payment overview</h1>
+        <div className="flex items-center gap-3">
         {day && <p className="flex items-center gap-2 text-sm"><CalendarDays size={17} aria-hidden="true" />
           Payment day <time className="font-semibold" dateTime={day.pay_day}>{new Intl.DateTimeFormat('en-GB', {
             day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
           }).format(new Date(day.pay_day))}</time></p>}
+        {day && <Button size="sm" variant="outline" disabled={busy || loadFailed || batch.locked}
+          onClick={() => { if (begin()) void refreshDay(true).catch(() => toast.error('Invoice refresh failed.')).finally(end) }}>Refresh invoices</Button>}
+        </div>
       </div>
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,22%)]">
         <div className="grid min-w-0 gap-5">
-          {day && invoices ? <><PaymentSummary summary={day.summary} /><BatchPayment invoices={invoices} batch={batch} disabled={busy || loadFailed} />
-              <InvoiceTable key={resetVersion} invoices={invoices} uncertainIds={batch.payment && !batch.payment.response ? batch.payment.ids : []} disabled={busy || loadFailed || batch.locked} onDecision={applyDecision} />
-              <JiniusCounter counter={day.jinius_counter} /><BankStatement resetVersion={resetVersion} /></>
+          {day && invoices ? <><PaymentSummary summary={day.summary} /><BatchPayment channelOrigin={day.channel_origin} invoices={invoices} batch={batch} disabled={busy || loadFailed} />
+              <InvoiceTable simulated={day.channel_origin === 'MOCK'} key={resetVersion} invoices={invoices} uncertainIds={batch.payment && !batch.payment.response ? batch.payment.ids : []} disabled={busy || loadFailed || batch.locked} onDecision={applyDecision} />
+              <JiniusCounter source={day.jinius_origin} count={invoices.filter(i => i.channel === 'jinius').length} counter={day.jinius_counter} /><BankStatement resetVersion={resetVersion} invoiceVersion={JSON.stringify(invoices.map(i => [i.id, i.revision, i.payment_status]))} /></>
             : <Card role="status" className="p-6 shadow-none">{loadFailed ? 'Invoice data is unavailable.' : 'Loading invoices…'}</Card>}
         </div>
         <ApiLog resetVersion={resetVersion} />

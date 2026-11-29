@@ -3,8 +3,7 @@
 **A second check before a Cypriot micro-business pays its suppliers.** Guard looks at the day's
 invoices — from Jinius and from PDFs that arrive by email — and stops the ones whose payment details
 do not match what the business has paid before, invoices that arrive twice and forged PDFs. The owner
-sees one line of explanation per invoice and confirms the whole batch; the payment goes through
-Jinius Remittance and 1bank.
+sees one line of explanation per invoice and confirms the whole batch; the prototype builds a Jinius Remittance instruction and simulates its execution.
 
 Built for the Bank of Cyprus Fintech Hackathon 7.0 (Nicosia, 27–29 November 2026).
 
@@ -12,6 +11,8 @@ Built for the Bank of Cyprus Fintech Hackathon 7.0 (Nicosia, 27–29 November 20
 - **Yellow** — new bank details, a new supplier, no verified IBAN: call the supplier on a number from
   Jinius, not from the email, then "Confirmed by phone".
 - **Red** — duplicate, IBAN seen at other clients, edited PDF: stopped before payment.
+
+**Pitch materials:** [pitch deck](docs/pitch-deck.pdf) ([.pptx](docs/pitch-deck.pptx)), [business model canvas](docs/business-model-canvas.pdf) ([.pptx](docs/business-model-canvas.pptx)), [mockups](docs/mockups/).
 
 Guard is a layer on top of the bank's Verification of Payee, not a replacement: VoP compares the
 name, Guard compares the details with this business's own payment history.
@@ -82,6 +83,7 @@ Deterministic rules with weights; no AI model takes part in the decision.
 | Different country / different bank / first payment to this IBAN | 20 / 5 / 10 |
 | Amount above 1.5 × the supplier's median | 15 |
 | Urgency words in the email | 10 |
+| The email or PDF gives a "confirm" phone number that is not the supplier's reference number | 20 |
 
 Green below 20, red from 60. A duplicate is always red. A new IBAN, a supplier without history, a
 missing or invalid IBAN and a check that failed to run never give green (fail-closed). Weights are in
@@ -105,7 +107,7 @@ tools/synthetic_data/   generator of all sample data
 scripts/demo.sh         one-command demo
 ```
 
-Tests: `.venv/bin/python -m pytest -q tests` (181 tests, no network). Frontend types:
+Tests: `.venv/bin/python -m pytest -q tests` (203 tests, no network). Frontend types:
 `cd web && npm run typecheck`.
 
 BoC sandbox consent (once, needs the sandbox test user): `.venv/bin/python -m guard.sources.boc_ais setup`.
@@ -127,13 +129,16 @@ API, the dashboard and the demo tooling. See `git log pre-event..`.
 
 ## Mockups
 
-Screens of the demo scenario (served by the web app at `/?screen=email` and `/?screen=vop`):
+Screens of the demo scenario (the email and the payee check are served by the web app at
+`/?screen=email` and `/?screen=vop`; the payee check is a mockup in a neutral frame, without 1bank branding):
 
-| Demo email (`?screen=email`) | Payee check (`?screen=vop`) |
+| Dashboard | Red risk card |
 |---|---|
+| ![Dashboard](docs/mockups/dashboard.png) | ![Red risk card](docs/mockups/red-card.png) |
+| **Demo email** (`?screen=email`) | **Payee check** (`?screen=vop`) |
 | ![Demo email](docs/mockups/email.png) | ![Payee check](docs/mockups/vop.png) |
 
 ## License
 
-Code and sample data: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Independent
+Code, sample data, mockups and design: [CC BY-SA 4.0](LICENSE). Independent
 prototype; not an official Bank of Cyprus or Jinius application.

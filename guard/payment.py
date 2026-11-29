@@ -10,6 +10,7 @@ cannot get a red or yellow invoice into a payment file.
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, time, timezone
@@ -62,6 +63,12 @@ def same_document(a: dict, b: dict) -> bool:
 
 def doc_in_flight(inv: dict, ctx: Context, ledger: "Ledger") -> bool:
     """True when ANOTHER invoice with the same document identity is already pending, paid or unknown."""
+    for batch in ledger.batches.values():
+        for other_id, identity in batch.get("documents", {}).items():
+            if other_id != inv["id"] and tuple(identity) == doc_key(inv):
+                key = tuple(batch["status_keys"][other_id])
+                if ledger.status.get(key) in (PENDING, PAID, UNKNOWN):
+                    return True
     return any(x["id"] != inv["id"] and same_document(x, inv)
                and ledger.of(x) in (PENDING, PAID, UNKNOWN) for x in ctx.today)
 
@@ -98,19 +105,27 @@ def confirm_by_call(ctx: Context, inv: dict, ledger: Ledger) -> None:
     ledger.journal.append({"event": "confirmed_by_call", "invoice": inv["id"], "iban": ib.masked(inv["iban"])})
 
 
+def invoice_revision(inv: dict) -> str:
+    fields = ("id", "invoice_no", "client_id", "supplier_id", "supplier_name", "iban", "amount", "currency", "date")
+    material = json.dumps([inv.get(k) for k in fields], separators=(",", ":"), default=str)
+    return hashlib.sha256(material.encode()).hexdigest()
+
+
 def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = None,
-        request_id: str | None = None, now: datetime | None = None, kind: str = "json") -> dict:
+        request_id: str | None = None, now: datetime | None = None, kind: str = "json",
+        revisions: dict[str, str] | None = None) -> dict:
     """Re-assesses every invoice. Only green invoices not yet paid or submitted go into the file.
 
     request_id is the client's idempotency key (a UUID created before sending). If the response to
     POST /api/pay was lost (timeout, dropped connection), the client retries with THE SAME request_id or
     calls lookup_request(): the retry returns the stored result and no second batch is created.
+    revisions: invoice id -> invoice_revision() the owner saw; an invoice changed since is not paid.
 
     So a flaky network can cost at most a retry, never a second payment.
     """
     if request_id and request_id in ledger.requests:
         return ledger.requests[request_id]
-    result = _pay(ids, ctx, ledger, batch_id, now, kind)
+    result = _pay(ids, ctx, ledger, batch_id, now, kind, revisions)
     if request_id:
         ledger.requests[request_id] = result
         ledger.journal.append({"event": "pay_request", "request_id": request_id, "batch_id": result["batch_id"]})
@@ -122,22 +137,24 @@ def lookup_request(request_id: str, ledger: Ledger) -> dict | None:
     return ledger.requests.get(request_id)
 
 
-def next_batch_id(base: str, ledger: Ledger) -> tuple[str, int]:
-    """remittanceAdviceId for a new file and its attempt number. Jinius accepts the same id again
-    only when all payments of the earlier file failed; otherwise the id gets a suffix."""
-    prev = ledger.batches.get(base)
-    if prev is None:
-        return base, 1
-    if prev["status"] == B_FAILED and (prev.get("jinius") or {}).get("all_payments") == rm.FAILED:
-        return base, int(prev.get("attempt", 1)) + 1
-    n = 2
-    while f"{base}-{n}" in ledger.batches:
+def next_batch_id(base: str, ledger: Ledger) -> tuple[str, str, int]:
+    """Each attempt has its own lookup id. Only the external advice id may be reused."""
+    bid, n = base, 1
+    previous = None
+    previous_id = base
+    while bid in ledger.batches:
+        previous_id = bid
+        previous = ledger.batches[bid]
         n += 1
-    return f"{base}-{n}", 1
+        bid = f"{base}-{n}"
+    if previous and previous["status"] == B_FAILED and (previous.get("jinius") or {}).get("all_payments") == rm.FAILED:
+        return bid, previous.get("advice_id", previous_id), int(previous.get("attempt", 1)) + 1
+    return bid, bid, 1
 
 
 def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = None,
-         now: datetime | None = None, kind: str = "json") -> dict:
+         now: datetime | None = None, kind: str = "json",
+         revisions: dict[str, str] | None = None) -> dict:
     by_id = {x["id"]: x for x in ctx.today}
     accepted, rejected = [], []
     # Each gate is independent and every rejection carries a machine-readable reason, which the UI
@@ -146,6 +163,8 @@ def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = No
         inv = by_id.get(i)
         if inv is None:
             rejected.append({"id": i, "reason": "unknown_invoice"}); continue
+        if revisions is not None and revisions.get(i) != invoice_revision(inv):
+            rejected.append({"id": i, "reason": "invoice_changed"}); continue
         if ledger.of(inv) != UNPAID:
             rejected.append({"id": i, "reason": f"payment_status_{ledger.of(inv)}"}); continue
         if doc_in_flight(inv, ctx, ledger) or any(same_document(a, inv) for a in accepted):
@@ -158,7 +177,7 @@ def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = No
             rejected.append({"id": i, "reason": f"risk_{d.level}"}); continue
         if inv.get("channel") not in REMITTANCE_CHANNELS:
             rejected.append({"id": i, "reason": "channel_email_pdf_pay_in_1bank"}); continue
-        bad = rf.supplier_problem(ctx.suppliers.get(inv["supplier_id"]) or {}) or rf.debtor_problem(ctx.client)
+        bad = remittance_problem(inv, ctx)
         if bad:
             rejected.append({"id": i, "reason": bad}); continue
         accepted.append(inv)
@@ -166,16 +185,23 @@ def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = No
         return {"batch_id": None, "accepted": [], "rejected": rejected, "file": None}
     base = batch_id or "B-" + hashlib.sha1(
         "|".join([ledger.salt, *sorted(x["id"] for x in accepted)]).encode()).hexdigest()[:10]
-    batch_id, attempt = next_batch_id(base, ledger)
+    batch_id, advice_id, attempt = next_batch_id(base, ledger)
     now = now or datetime.combine(ctx.pay_day, time(9), tzinfo=timezone.utc)
-    file = rf.build(accepted, ctx, batch_id, now, kind, attempt)
+    file = rf.build(accepted, ctx, advice_id, now, kind, attempt)
     for inv in accepted:
         ledger.status[status_key(inv)] = PENDING
     ledger.batches[batch_id] = {"status": B_SUBMITTED, "ids": [x["id"] for x in accepted], "attempt": attempt,
-                                "file": file.name, "refs": file.refs, "jinius": None}
+                                "file": file.name, "refs": file.refs, "jinius": None, "advice_id": advice_id,
+                                "documents": {inv["id"]: doc_key(inv) for inv in accepted},
+                                "status_keys": {inv["id"]: status_key(inv) for inv in accepted}}
     ledger.journal.append({"event": "batch_submitted", "batch_id": batch_id, "attempt": attempt,
                            "file": file.name, "ids": [x["id"] for x in accepted]})
     return {"batch_id": batch_id, "accepted": [x["id"] for x in accepted], "rejected": rejected, "file": file}
+
+
+def remittance_problem(inv: dict, ctx: Context) -> str | None:
+    return (rf.supplier_problem(ctx.suppliers.get(inv["supplier_id"]) or {})
+            or rf.debtor_problem(ctx.client))
 
 
 def invalid_amount_or_currency(inv: dict) -> str | None:
@@ -218,13 +244,26 @@ def cancel(ctx: Context, inv: dict, ledger: Ledger) -> None:
     ledger.journal.append({"event": "cancelled_by_owner", "invoice": inv["id"], "risk_level": level})
 
 
+def batch_status_key(batch: dict, invoice_id: str, by_id: dict, ledger: Ledger) -> tuple | None:
+    key = batch.get("status_keys", {}).get(invoice_id)
+    if key:
+        return tuple(key)
+    if invoice_id in by_id:
+        return status_key(by_id[invoice_id])
+    # Older batches predate stored keys. Invoice ids are unique within the day's ledger.
+    candidates = [k for k in ledger.status if k[2].endswith("#" + invoice_id)]
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def mark_unknown(batch_id: str, ctx: Context, ledger: Ledger, reason: str = "timeout") -> None:
     """The submission was not confirmed: the batch and its invoices -> unknown. Paying again is blocked."""
     b = ledger.batches[batch_id]
     b["status"] = UNKNOWN
     by_id = {x["id"]: x for x in ctx.today}
     for i in b["ids"]:
-        ledger.status[status_key(by_id[i])] = UNKNOWN
+        key = batch_status_key(b, i, by_id, ledger)
+        if key and ledger.status.get(key) == PENDING:
+            ledger.status[key] = UNKNOWN
     ledger.journal.append({"event": "batch_unknown", "batch_id": batch_id, "reason": reason, "ids": b["ids"]})
 
 
@@ -270,13 +309,15 @@ def apply_status(batch_id: str, st: rm.ChannelStatus, ctx: Context, ledger: Ledg
         outcome[ref] = p or rm.PENDING_APPROVAL
         for i in ids:
             inv = by_id.get(i)
-            if inv is None or ledger.of(inv) != PENDING:
+            key = batch_status_key(b, i, by_id, ledger)
+            if not key or ledger.status.get(key) != PENDING:
                 continue
             if p == rm.PAID:
-                ledger.status[status_key(inv)] = PAID
-                record_history(ctx, inv, b.get("submitted_at"))
+                ledger.status[key] = PAID
+                if inv is not None:
+                    record_history(ctx, inv, b.get("submitted_at"))
             elif p in rm.NOT_PAID:
-                ledger.status[status_key(inv)] = UNPAID
+                ledger.status[key] = UNPAID
                 ledger.journal.append({"event": "payment_not_made", "batch_id": batch_id, "invoice": i,
                                        "jinius_status": p, "errors": st.errors[:3]})
     final = set(outcome.values())
@@ -286,6 +327,7 @@ def apply_status(batch_id: str, st: rm.ChannelStatus, ctx: Context, ledger: Ledg
         b["status"] = B_FAILED
     elif final <= ({rm.PAID} | rm.NOT_PAID):
         b["status"] = B_PARTIAL
+        b["unpaid_ids"] = [i for ref, ids in refs.items() if outcome[ref] in rm.NOT_PAID for i in ids]
     if b["status"] != before[0]:
         ledger.journal.append({"event": f"batch_{b['status']}", "batch_id": batch_id, "jinius": b["jinius"]})
     return (b["status"], b["jinius"]) != before
