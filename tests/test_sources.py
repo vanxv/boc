@@ -326,3 +326,13 @@ def test_empty_live_environment_falls_back_to_the_stub_in_demo_only(ctx):
         ("/oauth/token", 200, "LIVE"), ("/v3/invoices/payable", 200, "LIVE"), ("/v3/invoices/payable", 200, "MOCK")]
     prod, used = chain([live(ctx, FakeJinius(ctx, empty=True), mode="prod"), JiniusStubSource(ctx)], DAY)
     assert used.name == "jinius_live" and prod == []      # in prod an empty day is never filled with stub data
+
+
+def test_mapping_preserves_cents_and_does_not_guess_currency(ctx):
+    from decimal import Decimal
+    from guard.payment import invalid_amount_or_currency
+    raw = doc(ctx=ctx, total="90071992547409.93")
+    del raw["currency"]
+    invoice = map_jinius_invoice(raw, ctx.client_id)
+    assert invoice["amount"] == Decimal("90071992547409.93")
+    assert invalid_amount_or_currency(invoice) == "unsupported_currency"

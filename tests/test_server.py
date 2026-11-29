@@ -330,3 +330,18 @@ def test_submit_uses_reviewed_invoice_revision(client, ids):
     assert client.post("/api/pay", json=data).json()["rejected"] == [{"id": item["id"], "reason": "invoice_changed"}]
     data.update(request_id=rid(), revisions={item["id"]: item["revision"]})
     assert client.post("/api/pay", json=data).json()["status"] == "submitted"
+
+
+def test_statement_requires_a_whole_reference_and_unique_invoice():
+    from guard.payment import Ledger
+    from guard.reconcile import reconcile
+    a = {"id": "a", "invoice_no": "INV-1", "client_id": "c", "supplier_id": "s", "currency": "EUR", "amount": 10}
+    row = {"direction": "DEBIT", "reference": "pay INV-10", "amount": 10, "currency": "EUR", "date": "2026-11-20"}
+    assert reconcile([a], Ledger(), [row])["items"][0]["match"] == "unmatched"
+    result = reconcile([a, {**a, "id": "b", "supplier_id": "other"}], Ledger(), [{**row, "reference": "INV1"}])
+    assert [i["match"] for i in result["items"]] == ["ambiguous", "ambiguous"]
+
+
+def test_demo_changes_require_trusted_browser_origin(client):
+    assert client.post("/api/demo/reset", headers={"Origin": "https://unrelated.invalid"}).status_code == 403
+    assert client.post("/api/demo/simulate_api", headers={"Origin": "http://localhost:5173"}).status_code == 200

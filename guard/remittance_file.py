@@ -34,7 +34,7 @@ FORMATS = ("json", "xml")
 MAX_REF = 35
 LOCAL = ZoneInfo("Europe/Nicosia")   # file times and the execution date are the payer's local ones
 _NOT_NAME = {"LTD", "LIMITED", "LLC", "PLC", "CO", "AND", "&", "OF", "THE"}
-_MONEY = re.compile(r'"@@money:(-?\d+\.\d{2})@@"')
+_MONEY = re.compile(r'("(?:amount|discount|totalAmount)":)"(-?\d+\.\d{2})"')
 TAX_KEYS = (("tin", "taxIdentificationNumber"), ("vat_number", "vatNumber"),
             ("company_reg_no", "companyRegistrationNumber"))
 
@@ -87,7 +87,7 @@ def supplier_problem(sup: dict) -> str | None:
 
 def debtor_problem(client: dict) -> str | None:
     acc = str(client.get("boc_account_number") or "")
-    return None if acc.isdigit() else "debtor_account_missing"
+    return None if acc.isascii() and acc.isdigit() else "debtor_account_missing"
 
 
 def _groups(invoices: list[dict]) -> list[list[dict]]:
@@ -99,7 +99,7 @@ def _groups(invoices: list[dict]) -> list[list[dict]]:
 
 
 def _money(x) -> str:
-    return f"@@money:{fmt(x)}@@"      # becomes a bare JSON number with exactly 2 decimals
+    return fmt(x)      # becomes a bare JSON number with exactly 2 decimals
 
 
 def build(invoices: list[dict], ctx: Context, advice_id: str, created: datetime, kind: str = "json",
@@ -147,7 +147,7 @@ def _json(payments, ctx: Context, advice_id: str, created: datetime, execution: 
                           "amount": _money(x["amount"]), "currency": x["currency"], "discount": _money(0),
                           "issueDate": x.get("date")} for x in group],
         }))
-    return _MONEY.sub(r"\1", json.dumps(body, ensure_ascii=False, separators=(",", ":")))
+    return _MONEY.sub(r"\1\2", json.dumps(body, ensure_ascii=False, separators=(",", ":")))
 
 
 def _compact(obj):

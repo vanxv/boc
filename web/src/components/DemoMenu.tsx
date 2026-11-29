@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { CircleCheck, CircleX, Ellipsis, FlaskConical, Mail, RotateCcw, ShieldCheck, Timer, TimerOff } from 'lucide-react'
 import { toast } from 'sonner'
-import { api } from '@/api/client'
+import { api, USE_MOCK } from '@/api/client'
 import { ApiError, NetworkError } from '@/api/http'
 import type { SimulationReport } from '@/api/types'
 import { Badge } from './ui/badge'
@@ -11,6 +11,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 
 interface DemoMenuProps {
   demo?: { enabled: boolean; simulate_timeout: boolean }
+  beginCheck: () => boolean
+  endCheck: () => void
+  liveChannel: boolean
   disabled: boolean
   resetPending: boolean
   onSimulateTimeout: (on: boolean) => Promise<boolean>
@@ -21,7 +24,7 @@ function wasRejected(error: unknown) {
   return error instanceof ApiError && (error.status === 403 || error.status === 404)
 }
 
-export function DemoMenu({ demo, disabled, resetPending, onSimulateTimeout, onReset }: DemoMenuProps) {
+export function DemoMenu({ demo, liveChannel, disabled, beginCheck, endCheck, resetPending, onSimulateTimeout, onReset }: DemoMenuProps) {
   const [simulation, setSimulation] = useState<boolean>()
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [resetting, setResetting] = useState(false)
@@ -55,6 +58,7 @@ export function DemoMenu({ demo, disabled, resetPending, onSimulateTimeout, onRe
   }
 
   async function simulateApi() {
+    if (simulating || !beginCheck()) return
     setSimulating(true)
     try {
       setReport(await api.simulateApi())
@@ -69,6 +73,7 @@ export function DemoMenu({ demo, disabled, resetPending, onSimulateTimeout, onRe
         toast.error('API simulation failed.')
       }
     } finally {
+      endCheck()
       setSimulating(false)
     }
   }
@@ -106,6 +111,7 @@ export function DemoMenu({ demo, disabled, resetPending, onSimulateTimeout, onRe
           <Timer size={14} aria-hidden="true" />Timeout simulation active
         </Badge>
       )}
+      {simulating && <span role="status">Checking integrations…</span>}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button ref={trigger} type="button" variant="outline" size="sm" aria-label="Demo controls" title="Demo controls">
@@ -125,17 +131,17 @@ export function DemoMenu({ demo, disabled, resetPending, onSimulateTimeout, onRe
             <a href="/?screen=vop"><ShieldCheck aria-hidden="true" />View payee check</a>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem disabled={disabled || demo?.enabled === false || resetPending} onSelect={() => void simulateTimeout(true)}>
+          <DropdownMenuItem disabled={liveChannel || disabled || demo?.enabled === false || resetPending} onSelect={() => void simulateTimeout(true)}>
             <Timer aria-hidden="true" />Enable timeout simulation
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={disabled || demo?.enabled === false || resetPending} onSelect={() => void simulateTimeout(false)}>
+          <DropdownMenuItem disabled={liveChannel || disabled || demo?.enabled === false || resetPending} onSelect={() => void simulateTimeout(false)}>
             <TimerOff aria-hidden="true" />Disable timeout simulation
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={demo?.enabled === false || simulating} onSelect={() => void simulateApi()}>
-            <FlaskConical aria-hidden="true" />{simulating ? 'Simulating API calls…' : 'Simulate API round-trip'}
+          <DropdownMenuItem disabled={USE_MOCK || disabled || resetPending || !demo?.enabled || simulating} onSelect={() => void simulateApi()}>
+            <FlaskConical aria-hidden="true" />{simulating ? 'Simulating API calls…' : USE_MOCK ? 'API self-check requires local server' : 'Simulate API round-trip'}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem disabled={disabled || demo?.enabled === false} onSelect={() => {
+          <DropdownMenuItem disabled={liveChannel || disabled || demo?.enabled === false} onSelect={() => {
             openingReset.current = true
             setConfirmOpen(true)
           }}>
@@ -144,7 +150,7 @@ export function DemoMenu({ demo, disabled, resetPending, onSimulateTimeout, onRe
         </DropdownMenuContent>
       </DropdownMenu>
       <Dialog open={!!report} onOpenChange={open => { if (!open) setReport(undefined) }}>
-        <DialogContent className="max-w-2xl" onCloseAutoFocus={event => {
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto" onCloseAutoFocus={event => {
           event.preventDefault()
           trigger.current?.focus()
         }}>

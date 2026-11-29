@@ -57,7 +57,7 @@ export function InvoiceTable({ invoices, uncertainIds, simulated, ...controls }:
         <TableCell><span className="text-sm font-medium text-muted-foreground">{i.origin}</span></TableCell>
         <TableCell className="text-right font-semibold tabular-nums">{formatAmount(i.amount, i.currency)}</TableCell>
         <TableCell><span className={`whitespace-nowrap rounded-md px-2 py-1 font-medium ${risk[i.risk_level].color}`}>{risk[i.risk_level].label}</span></TableCell>
-        <TableCell className={i.payment_status === 'unknown' ? 'text-warning' : ''}>{uncertainIds.includes(i.id) ? 'Sending — outcome unknown' : (simulated && ['paid', 'pending', 'unknown'].includes(i.payment_status) ? 'Simulated · ' : '') + status[i.payment_status]}</TableCell>
+        <TableCell className={i.payment_status === 'unknown' ? 'text-warning' : ''}>{uncertainIds.includes(i.id) ? 'Sending — outcome unknown' : ((i.execution_origin === 'MOCK' || simulated && i.execution_origin === undefined) && ['paid', 'pending', 'unknown'].includes(i.payment_status) ? 'Simulated · ' : '') + status[i.payment_status]}</TableCell>
         <TableCell><button aria-label={`View invoice ${i.invoice_no}`} aria-expanded={selectedId === i.id}
           className="grid size-7 cursor-pointer place-items-center rounded-md text-primary hover:bg-muted">{selectedId === i.id ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</button></TableCell>
       </TableRow>

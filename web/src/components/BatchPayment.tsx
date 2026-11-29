@@ -32,6 +32,7 @@ const reasons: Record<string, string> = {
   invalid_amount: 'The amount must be greater than zero.',
   unsupported_currency: 'Remittance supports EUR only.',
   invoice_changed: 'The invoice changed after review. Review the updated details.',
+  synthetic_invoice: 'Only invoices retrieved from Jinius can enter a live instruction.',
   unknown_invoice: 'Invoice not found.',
   risk_red: 'Stopped before payment.',
   risk_yellow: 'Supplier details need review.',

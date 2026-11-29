@@ -3,6 +3,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 
 import pytest
 
@@ -75,5 +76,9 @@ def test_port_left_in_time_wait_by_a_stopped_server_is_free(tmp_path):
     srv.close()
     script = SCRIPT.read_text()
     check = script[script.index("import socket, sys"):script.index("PYEOF", script.index("import socket, sys"))]
-    r = subprocess.run([str(ROOT / ".venv" / "bin" / "python"), "-c", check, str(port)])
+    r = subprocess.run([sys.executable, "-c", check, str(port)])
     assert r.returncode == 0
+
+
+def test_launcher_preserves_payment_history():
+    assert "clear_state" not in SCRIPT.read_text()
