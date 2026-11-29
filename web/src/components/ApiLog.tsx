@@ -17,8 +17,10 @@ const origins = [
 // The demo runs in Nicosia: show Cyprus time whatever the laptop's time zone is.
 const timeFormat = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', timeZone: 'Europe/Nicosia' })
 
-// Back-to-back identical calls (status polling while a payment is processed) become one row "×N",
-// so they do not push the Jinius and Bank of Cyprus calls out of the feed. The server log stays complete.
+// Repeated calls (status polling while a payment is processed) become one row "×N", so they do not
+// push the Jinius and Bank of Cyprus calls out of the feed. Live polling alternates two endpoints
+// (file status, payment statuses), so a call joins its group when that group is one of the last two.
+// The server log stays complete.
 function latestCalls(entries: LogEntry[]) {
   const occurrences = new Map<string, number>()
   const groups: { entry: LogEntry; timestamp: number; count: number; call: string }[] = []
@@ -27,8 +29,8 @@ function latestCalls(entries: LogEntry[]) {
     .sort((a, b) => b.timestamp - a.timestamp)
     .forEach(({ entry, timestamp }) => {
       const call = JSON.stringify([entry.service, entry.method, entry.path, entry.status, entry.origin])
-      const last = groups[groups.length - 1]
-      if (last?.call === call) last.count++
+      const recent = groups.slice(-2).find(g => g.call === call)
+      if (recent) recent.count++
       else groups.push({ entry, timestamp, count: 1, call })
     })
   return groups.slice(0, 30).map(({ entry, timestamp, count }) => {
