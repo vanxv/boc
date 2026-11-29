@@ -1,6 +1,6 @@
-# Jinius Guard
+# Herkos
 
-**A second check before a Cypriot micro-business pays its suppliers.** Guard looks at the day's
+**A second check before a Cypriot micro-business pays its suppliers.** Herkos looks at the day's
 invoices — from Jinius and from PDFs that arrive by email — and stops the ones whose payment details
 do not match what the business has paid before, invoices that arrive twice and forged PDFs. The owner
 sees one line of explanation per invoice and confirms the whole batch; the prototype builds a Jinius Remittance instruction and simulates its execution.
@@ -14,8 +14,8 @@ Built for the Bank of Cyprus Fintech Hackathon 7.0 (Nicosia, 27–29 November 20
 
 **Pitch materials:** [pitch deck](docs/pitch-deck.pdf) ([.pptx](docs/pitch-deck.pptx)), [business model canvas](docs/business-model-canvas.pdf) ([.pptx](docs/business-model-canvas.pptx)), [mockups](docs/mockups/).
 
-Guard is a layer on top of the bank's Verification of Payee, not a replacement: VoP compares the
-name, Guard compares the details with this business's own payment history.
+Herkos is a layer on top of the bank's Verification of Payee, not a replacement: VoP compares the
+name, Herkos compares the details with this business's own payment history.
 
 ## Run the demo
 
@@ -61,7 +61,7 @@ is presented as live.
 
 Notes that matter for the integrations:
 
-- **Jinius invoices carry no IBAN.** Guard identifies the supplier by 2 of 3 tax ids (VAT, TIN,
+- **Jinius invoices carry no IBAN.** Herkos identifies the supplier by 2 of 3 tax ids (VAT, TIN,
   company registration number) and pays the IBAN from the verified supplier record — never one taken
   from an invoice. No verified IBAN → yellow.
 - Only **Approved** Jinius invoices enter the payment day; partial payments are subtracted; a duplicate
