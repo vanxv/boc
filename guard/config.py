@@ -1,4 +1,7 @@
-"""Настройки проверок. Значения совпадают с блоком config.yaml в BRIEF.md."""
+"""Check settings. The values match the config.yaml block in BRIEF.md.
+
+Every weight and threshold lives in this table, so the risk model is tuned here without touching
+code. make_config() deep-copies the defaults, so an override never leaks between tests or requests."""
 from __future__ import annotations
 
 import copy
@@ -11,6 +14,7 @@ DEFAULT_CONFIG: dict = {
         "pdf_forensics": {"enabled": True, "weight_each": 15, "max": 30, "mod_after_create_min": 10},
         "atypical_amount": {"enabled": True, "weight": 15, "factor": 1.5, "last_n": 10, "min_history": 3},
         "urgency": {"enabled": True, "weight": 10},
+        "phone_mismatch": {"enabled": True, "weight": 20},
         "duplicate": {"enabled": True},
     },
     "risk": {"green_below": 20, "red_from": 60},

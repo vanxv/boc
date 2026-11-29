@@ -1,8 +1,11 @@
-"""Оплата: бэкенд сам решает, что можно платить. Список id из браузера — только запрос.
+"""Payment: the backend alone decides what may be paid. The list of ids from the browser is only a request.
 
-Два разных механизма (не путать):
-  * дубль счёта — стабильная идентичность документа (покупатель + поставщик + номер), см. signals.duplicate;
-  * повторное исполнение перевода — batch_id и EndToEndId, см. Ledger.
+Two distinct mechanisms (do not confuse them):
+  * invoice duplicate: the stable document identity (buyer + supplier + number), see signals.duplicate;
+  * repeated execution of a transfer: batch_id and EndToEndId, see Ledger.
+
+Every id is re-assessed on the server at the moment of payment, so a tampered or stale browser
+cannot get a red or yellow invoice into a payment file.
 """
 from __future__ import annotations
 
@@ -18,26 +21,27 @@ from . import remittance_file as rf
 from .data import Context
 from .money import D
 from .risk import assess
-from .signals import iban_key, issue_year
+from .signals import iban_key, issue_year, number_key
 
 PENDING, PAID, UNPAID, UNKNOWN, CANCELLED = "pending", "paid", "unpaid", "unknown", "cancelled"
-# unknown: отправка не подтвердилась (таймаут, обрыв). Деньги могли уйти — повторно не отправляем,
-# пока человек не сверит с 1bank. Автоматического перехода unknown → unpaid нет.
-# Отказ Jinius (Failed, RejectedByUser, Expired, ...) — другое: Jinius сам говорит, что денег не ушло,
-# поэтому счёт снова unpaid и его можно оплатить заново.
+# unknown: the submission was not confirmed (timeout, dropped connection). The money may have left, so we do
+# not resend until a human reconciles with 1bank. There is no automatic unknown -> unpaid transition.
+# An ambiguous outcome is therefore never retried automatically, which rules out a double payment.
+# A rejection by Jinius (Failed, RejectedByUser, Expired, ...) is different: Jinius itself says no money
+# moved, so the invoice is unpaid again and can be paid anew.
 
 # Batch statuses in the ledger
 B_SUBMITTED, B_EXECUTED, B_PARTIAL, B_FAILED = "submitted", "executed", "partial", "failed"
 
-# Через Jinius Remittance платим только счета Jinius. PDF-счета из почты владелец платит сам
-# в 1bank (там же сработает VoP), пока Jinius не подтвердит, что Remittance платит поставщикам вне платформы.
+# Only Jinius invoices are paid through Jinius Remittance. PDF invoices from email are paid by the owner
+# in 1bank (where VoP also applies), until Jinius confirms that Remittance can pay suppliers outside the platform.
 REMITTANCE_CHANNELS = {"jinius"}
 ALLOWED_CURRENCIES = {"EUR"}   # pain.001 here is SEPA only
 
 
 def doc_key(inv: dict) -> tuple[str, str, str, int | None]:
-    """Идентичность счёта: покупатель + поставщик + номер + год выставления (правило Jinius).
-    Сумма и IBAN — не часть ключа."""
+    """Invoice identity: buyer + supplier + number + issue year (the Jinius rule).
+    Amount and IBAN are not part of the key."""
     return inv["client_id"], inv["supplier_id"], inv["invoice_no"], issue_year(inv)
 
 
@@ -49,19 +53,30 @@ def status_key(inv: dict) -> tuple[str, str, str]:
     return c, s, f"{no}#{inv['id']}"
 
 
+def same_document(a: dict, b: dict) -> bool:
+    """Same buyer, supplier, invoice number and issue year, the number compared as signals.number_key does
+    ("LBS-2026-324" == "LBS/2026/324"). doc_key itself stays raw: it is part of stored status keys."""
+    return (a["client_id"], a["supplier_id"]) == (b["client_id"], b["supplier_id"]) \
+        and number_key(a["invoice_no"]) == number_key(b["invoice_no"]) and issue_year(a) == issue_year(b)
+
+
 def doc_in_flight(inv: dict, ctx: Context, ledger: "Ledger") -> bool:
     """True when ANOTHER invoice with the same document identity is already pending, paid or unknown."""
-    return any(x["id"] != inv["id"] and doc_key(x) == doc_key(inv)
+    return any(x["id"] != inv["id"] and same_document(x, inv)
                and ledger.of(x) in (PENDING, PAID, UNKNOWN) for x in ctx.today)
 
 
 @dataclass
 class Ledger:
-    """payment_status по ключу документа + журнал. Хранится отдельно от risk_level."""
+    """payment_status by document key, plus the journal. Stored separately from risk_level.
+
+    Risk (what we think of the invoice) and payment status (what happened to the money) are kept
+    apart on purpose: re-scoring an invoice never touches the state of a payment.
+    """
     status: dict[tuple, str] = field(default_factory=dict)
     batches: dict[str, dict] = field(default_factory=dict)
     journal: list[dict] = field(default_factory=list)
-    requests: dict[str, dict] = field(default_factory=dict)  # request_id → ответ pay()
+    requests: dict[str, dict] = field(default_factory=dict)  # request_id -> pay() response
     # Part of every remittanceAdviceId. A new ledger (first start, demo reset) gets a new salt, so
     # the same invoices paid again after a reset never reuse an advice id Jinius has already seen.
     salt: str = field(default_factory=lambda: secrets.token_hex(4))
@@ -71,8 +86,12 @@ class Ledger:
 
 
 def confirm_by_call(ctx: Context, inv: dict, ledger: Ledger) -> None:
-    """«Подтверждено звонком»: IBAN становится эталоном. Снимает только предупреждения о
-    реквизитах (новый IBAN, первый платёж); PDF, сеть, дубли, сумма проверяются как раньше."""
+    """The "Confirmed by phone" action: the IBAN becomes a reference IBAN. Clears only the warnings about
+    payment details (new IBAN, first payment); PDF, network, duplicates and amount are checked as before.
+
+    A call vouches for the account, not for the document: a forged PDF is still caught after the
+    IBAN has been confirmed.
+    """
     sup = ctx.suppliers[inv["supplier_id"]]
     sup.setdefault("confirmed_ibans", []).append(inv["iban"])
     sup.setdefault("confirmed_at", {})[iban_key(inv["iban"])] = ctx.pay_day.isoformat()  # re-confirm after the TTL
@@ -81,11 +100,13 @@ def confirm_by_call(ctx: Context, inv: dict, ledger: Ledger) -> None:
 
 def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = None,
         request_id: str | None = None, now: datetime | None = None, kind: str = "json") -> dict:
-    """Заново оценивает каждый счёт. В файл попадают только зелёные и ещё не оплаченные/не отправленные.
+    """Re-assesses every invoice. Only green invoices not yet paid or submitted go into the file.
 
-    request_id — ключ идемпотентности от клиента (UUID, создаётся до отправки). Если ответ на
-    POST /api/pay потерялся (таймаут, обрыв), клиент повторяет запрос с ТЕМ ЖЕ request_id или
-    спрашивает lookup_request(): повтор возвращает сохранённый результат, второй пакет не создаётся.
+    request_id is the client's idempotency key (a UUID created before sending). If the response to
+    POST /api/pay was lost (timeout, dropped connection), the client retries with THE SAME request_id or
+    calls lookup_request(): the retry returns the stored result and no second batch is created.
+
+    So a flaky network can cost at most a retry, never a second payment.
     """
     if request_id and request_id in ledger.requests:
         return ledger.requests[request_id]
@@ -97,7 +118,7 @@ def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = Non
 
 
 def lookup_request(request_id: str, ledger: Ledger) -> dict | None:
-    """Что стало с запросом оплаты, ответ на который клиент не получил. None — сервер его не видел."""
+    """What happened to a payment request whose response the client never received. None: the server never saw it."""
     return ledger.requests.get(request_id)
 
 
@@ -119,13 +140,15 @@ def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = No
          now: datetime | None = None, kind: str = "json") -> dict:
     by_id = {x["id"]: x for x in ctx.today}
     accepted, rejected = [], []
-    for i in dict.fromkeys(ids):  # дубли в запросе схлопываем
+    # Each gate is independent and every rejection carries a machine-readable reason, which the UI
+    # turns into the exact explanation of why an invoice was held back.
+    for i in dict.fromkeys(ids):  # collapse duplicates within the request
         inv = by_id.get(i)
         if inv is None:
             rejected.append({"id": i, "reason": "unknown_invoice"}); continue
         if ledger.of(inv) != UNPAID:
             rejected.append({"id": i, "reason": f"payment_status_{ledger.of(inv)}"}); continue
-        if doc_in_flight(inv, ctx, ledger) or any(doc_key(a) == doc_key(inv) for a in accepted):
+        if doc_in_flight(inv, ctx, ledger) or any(same_document(a, inv) for a in accepted):
             rejected.append({"id": i, "reason": "duplicate_document_in_flight"}); continue
         bad = invalid_amount_or_currency(inv)
         if bad:
@@ -170,8 +193,8 @@ def invalid_amount_or_currency(inv: dict) -> str | None:
 
 
 def confirm(ctx: Context, inv: dict, ledger: Ledger) -> None:
-    """Кнопка «Confirmed by phone»: только жёлтый и ещё не отправленный счёт.
-    Не для отменённых, ожидающих исполнения, оплаченных и unknown; не для красных и зелёных."""
+    """The "Confirmed by phone" button: only for a yellow invoice that has not been submitted yet.
+    Not for cancelled, pending, paid or unknown invoices; not for red or green ones."""
     status = ledger.of(inv)
     if status != UNPAID:
         raise ValueError(f"payment_status_{status}")
@@ -184,7 +207,7 @@ def confirm(ctx: Context, inv: dict, ledger: Ledger) -> None:
 
 
 def cancel(ctx: Context, inv: dict, ledger: Ledger) -> None:
-    """«Не платить»: владелец отказывается от красного или жёлтого счёта. Необратимо."""
+    """The "Do not pay" action: the owner rejects a red or yellow invoice. Irreversible."""
     status = ledger.of(inv)
     if status != UNPAID:
         raise ValueError(f"payment_status_{status}")
@@ -196,7 +219,7 @@ def cancel(ctx: Context, inv: dict, ledger: Ledger) -> None:
 
 
 def mark_unknown(batch_id: str, ctx: Context, ledger: Ledger, reason: str = "timeout") -> None:
-    """Отправка не подтвердилась: пакет и его счета → unknown. Повторная оплата заблокирована."""
+    """The submission was not confirmed: the batch and its invoices -> unknown. Paying again is blocked."""
     b = ledger.batches[batch_id]
     b["status"] = UNKNOWN
     by_id = {x["id"]: x for x in ctx.today}

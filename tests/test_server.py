@@ -9,6 +9,7 @@ from guard import iban as ib
 from guard.clock import FakeClock
 from guard.server import create_app
 from guard.settings import ROOT, Settings
+from guard.sources import load_day
 
 
 def rid() -> str:
@@ -52,7 +53,7 @@ def test_day_matches_fixture_and_summary(client):
     assert body["pay_day"] == fixture["pay_day"]
     for lvl in ("green", "yellow", "red"):
         assert body["summary"][lvl] == sum(1 for i in body["invoices"] if i["risk_level"] == lvl)
-    assert body["summary"]["checks"] == 7
+    assert body["summary"]["checks"] == 8
     suppliers = {i["supplier_id"]: False for i in fixture["invoices"]}
     sup_by_tin = {x["tin"]: x["id"] for x in json.loads((ROOT / "data/fixtures/suppliers.json").read_text())["suppliers"]}
     suppliers.update({sup_by_tin[d["issuerTaxIdNumber"]]: True for d in approved})

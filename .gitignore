@@ -1,4 +1,4 @@
-# Рабочие документы команды (бриф, питч, разбор, исследования) — не публикуем
+# Team working documents (brief, pitch, review, research): not published
 *.md
 !/README.md
 
@@ -8,21 +8,21 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# Ключи и доступы: Client Id / Secret Jinius, ключи песочницы BoC
+# Keys and credentials: Jinius Client Id / Secret, BoC sandbox keys
 .env
 *.env
 secrets/
 
-# Сырые записи ответов API до чистки (могут содержать токены)
+# Raw API response recordings before cleaning (may contain tokens)
 data/replay/raw/
 
-# Состояние на машине: журнал, подтверждённые звонком IBAN, сессии BoC, пакеты оплаты
+# Machine-local state: journal, phone-confirmed IBANs, BoC sessions, payment batches
 data/state/
 
-# Фронтенд (React + Vite)
+# Frontend (React + Vite)
 node_modules/
 web/dist/
 web/.env*.local
 
-# Закрытые материалы партнёров (Jinius Technical Guide, Postman-коллекции) — не публикуем
+# Partners' confidential materials (Jinius Technical Guide, Postman collections): not published
 private/

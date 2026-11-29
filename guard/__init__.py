@@ -1,4 +1,7 @@
-"""Jinius Guard: проверка счетов перед оплатой.
+"""Jinius Guard: pre-payment invoice verification.
 
-Решение о платеже принимают детерминированные правила (guard.risk). LLM в решении не участвует.
+Payment decisions are made by deterministic rules (guard.risk). No LLM takes part in the decision.
+
+The same invoice and the same data always give the same level, score and explanation, so every
+verdict can be reproduced and audited after the fact.
 """

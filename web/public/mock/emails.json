@@ -3,6 +3,6 @@
     "id": "E-1",
     "from": "accounts@kyriakou-fresh-dairy.example",
     "subject": "URGENT: new bank details",
-    "body": "Dear customer, our bank account has changed. Please settle invoice INV-K-0471 today to the new account in the attached invoice. Urgent, thank you."
+    "body": "Dear customer, our bank account has changed. Please settle invoice INV-K-0471 today to the new account in the attached invoice. If you need to confirm, call our accounts office on +357 99 412 337. Urgent, thank you."
   }
 ]
