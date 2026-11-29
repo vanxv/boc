@@ -41,6 +41,8 @@ export function BankStatement({ resetVersion, invoiceVersion }: { resetVersion: 
     </div>
     {statement === undefined ? <p role="status">Loading the statement…</p>
       : statement === null ? <p role="status">Bank statement unavailable.</p> : <>
+        <p className="rounded-md bg-muted px-3 py-2 text-sm"><strong>Bank of Cyprus sandbox — test account.</strong>{' '}
+          Dates and descriptions are the bank's own test data, not this client's payments.</p>
         <p className="text-sm text-muted-foreground"><strong>{statement.origin}</strong>
           {statement.cached && ' · Cached'}{statement.fetched_at && ' · Retrieved ' + new Date(statement.fetched_at).toLocaleString('en-GB', { timeZone: 'Europe/Nicosia' }) + ' (Cyprus)'}</p>
         {statement.rows.length ? <ul className="divide-y text-sm">
