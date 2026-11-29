@@ -58,6 +58,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
 
     return Settings(
         port=int(port) if port else 8000, mode=mode, host=get("GUARD_HOST", "127.0.0.1"),
+        replay_dir=Path(get("GUARD_REPLAY_DIR")).resolve() if get("GUARD_REPLAY_DIR") else ROOT / "data" / "replay",
         api_token=get("GUARD_API_TOKEN"),
         simulate_timeout=get("GUARD_SIMULATE_TIMEOUT").lower() in ("1", "true", "yes"),
         boc_client_id=get("BOC_CLIENT_ID"), boc_client_secret=get("BOC_CLIENT_SECRET"),

@@ -105,6 +105,24 @@ def confirm_by_call(ctx: Context, inv: dict, ledger: Ledger) -> None:
     ledger.journal.append({"event": "confirmed_by_call", "invoice": inv["id"], "iban": ib.masked(inv["iban"])})
 
 
+def execution_origin(inv: dict, ledger: Ledger) -> str | None:
+    for bid, batch in reversed(ledger.batches.items()):
+        if inv["id"] in batch["ids"] and batch.get("status_keys", {}).get(inv["id"]) is not None:
+            if tuple(batch["status_keys"][inv["id"]]) == status_key(inv):
+                return batch_origin(bid, ledger)
+    return None
+
+
+def batch_origin(bid: str, ledger: Ledger) -> str | None:
+    origin = ledger.batches[bid].get("channel_origin")
+    if origin:
+        return origin
+    for result in ledger.requests.values():
+        if result.get("batch_id") == bid:
+            return (result.get("receipt") or {}).get("channel_origin")
+    return None
+
+
 def invoice_revision(inv: dict) -> str:
     fields = ("id", "invoice_no", "client_id", "supplier_id", "supplier_name", "iban", "amount", "currency", "date")
     material = json.dumps([inv.get(k) for k in fields], separators=(",", ":"), default=str)
@@ -113,7 +131,7 @@ def invoice_revision(inv: dict) -> str:
 
 def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = None,
         request_id: str | None = None, now: datetime | None = None, kind: str = "json",
-        revisions: dict[str, str] | None = None) -> dict:
+        revisions: dict[str, str] | None = None, channel_origin: str = "MOCK") -> dict:
     """Re-assesses every invoice. Only green invoices not yet paid or submitted go into the file.
 
     request_id is the client's idempotency key (a UUID created before sending). If the response to
@@ -125,7 +143,7 @@ def pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = Non
     """
     if request_id and request_id in ledger.requests:
         return ledger.requests[request_id]
-    result = _pay(ids, ctx, ledger, batch_id, now, kind, revisions)
+    result = _pay(ids, ctx, ledger, batch_id, now, kind, revisions, channel_origin)
     if request_id:
         ledger.requests[request_id] = result
         ledger.journal.append({"event": "pay_request", "request_id": request_id, "batch_id": result["batch_id"]})
@@ -154,7 +172,7 @@ def next_batch_id(base: str, ledger: Ledger) -> tuple[str, str, int]:
 
 def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = None,
          now: datetime | None = None, kind: str = "json",
-         revisions: dict[str, str] | None = None) -> dict:
+         revisions: dict[str, str] | None = None, channel_origin: str = "MOCK") -> dict:
     by_id = {x["id"]: x for x in ctx.today}
     accepted, rejected = [], []
     # Each gate is independent and every rejection carries a machine-readable reason, which the UI
@@ -177,7 +195,7 @@ def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = No
             rejected.append({"id": i, "reason": f"risk_{d.level}"}); continue
         if inv.get("channel") not in REMITTANCE_CHANNELS:
             rejected.append({"id": i, "reason": "channel_email_pdf_pay_in_1bank"}); continue
-        bad = remittance_problem(inv, ctx)
+        bad = remittance_problem(inv, ctx, channel_origin)
         if bad:
             rejected.append({"id": i, "reason": bad}); continue
         accepted.append(inv)
@@ -192,6 +210,7 @@ def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = No
         ledger.status[status_key(inv)] = PENDING
     ledger.batches[batch_id] = {"status": B_SUBMITTED, "ids": [x["id"] for x in accepted], "attempt": attempt,
                                 "file": file.name, "refs": file.refs, "jinius": None, "advice_id": advice_id,
+                                "channel_origin": channel_origin,
                                 "documents": {inv["id"]: doc_key(inv) for inv in accepted},
                                 "status_keys": {inv["id"]: status_key(inv) for inv in accepted}}
     ledger.journal.append({"event": "batch_submitted", "batch_id": batch_id, "attempt": attempt,
@@ -199,7 +218,9 @@ def _pay(ids: list[str], ctx: Context, ledger: Ledger, batch_id: str | None = No
     return {"batch_id": batch_id, "accepted": [x["id"] for x in accepted], "rejected": rejected, "file": file}
 
 
-def remittance_problem(inv: dict, ctx: Context) -> str | None:
+def remittance_problem(inv: dict, ctx: Context, channel_origin: str = "MOCK") -> str | None:
+    if channel_origin == "LIVE" and inv.get("origin") != "LIVE":
+        return "synthetic_invoice"
     return (rf.supplier_problem(ctx.suppliers.get(inv["supplier_id"]) or {})
             or rf.debtor_problem(ctx.client))
 

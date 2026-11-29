@@ -189,7 +189,7 @@ def test_5xx_falls_back_to_replay_then_fixture(env):
     st = boc.statement(force=True)
     assert st.origin == "REPLAY" and len(st.rows) == 3
     assert log.recent(1)[0]["origin"] == "REPLAY"
-    (settings.replay_dir / "BoC" / "statement.json").unlink()
+    next(settings.replay_dir.rglob("statement.json")).unlink()
     st = boc.statement(force=True)
     assert st.origin == "FIXTURE" and st.rows and st.used_in_decision is False
     assert log.recent(1)[0]["origin"] == "FIXTURE"
@@ -211,11 +211,11 @@ def test_no_secrets_in_recordings_or_feed(env):
     bank, clock, settings, log, boc = env
     run_setup(env)
     boc.accounts(); boc.balance(); boc.statement()
-    blob = " ".join(p.read_text() for p in (settings.replay_dir / "BoC").glob("*.json"))
+    blob = " ".join(p.read_text() for p in settings.replay_dir.rglob("*.json"))
     blob += json.dumps(log.recent(200))
     for leak in (SECRET, "leak-me", "tok-1", "refresh-1", "the-code", "test-client-id"):
         assert leak not in blob, leak
-    assert "***" in (settings.replay_dir / "BoC" / "accounts.json").read_text()
+    assert "***" in next(settings.replay_dir.rglob("accounts.json")).read_text()
     assert SECRET not in repr(settings)
 
 
@@ -242,6 +242,16 @@ def test_statement_parsing_tolerates_missing_fields():
 
 def _data_calls(bank, suffix):
     return sum(1 for c in bank.calls if c.url.path.endswith(suffix))
+
+
+def test_new_consent_invalidates_statement_fallback_cache(env):
+    bank, _, _, _, boc = env
+    assert boc.statement().origin == "FIXTURE"
+    assert boc.statement().cached
+    run_setup(env)
+    result = boc.statement()
+    assert result.origin == "LIVE" and not result.cached
+    assert _data_calls(bank, "/statement") == 1
 
 
 def test_statement_is_cached_for_ten_minutes_and_the_account_id_for_good(env):
@@ -295,3 +305,15 @@ def test_bank_rate_limit_falls_back_to_replay_and_remembers_the_account(env):
     clock.advance(settings.boc_statement_cache_s)     # past the statement cache
     st = boc.statement()
     assert st.origin == "REPLAY" and len(st.rows) == 3             # served from the recording, no error
+
+
+def test_replay_is_bound_to_consent_and_account(env):
+    bank, _, settings, _, boc = env
+    run_setup(env)
+    assert boc.statement("acc-1").origin == "LIVE"
+    bank.down = True
+    assert boc.statement("acc-1", force=True).origin == "REPLAY"
+    assert boc.statement("acc-2", force=True).origin == "FIXTURE"
+    boc.save_session({"subscription_id": "another-consent"})
+    assert boc.statement("acc-1").origin == "FIXTURE"
+    assert not (settings.replay_dir / "BoC").exists()

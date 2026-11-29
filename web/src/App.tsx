@@ -106,7 +106,7 @@ function Dashboard() {
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {USE_MOCK && <span className="rounded-md border bg-muted px-3 py-1.5 text-xs font-bold tracking-widest">DEMO DATA</span>}
-          <DemoMenu demo={snapshot?.day.demo} disabled={!snapshot || loadFailed || busy} resetPending={batch.resetPending} onSimulateTimeout={simulateTimeout} onReset={resetDemo} />
+          <DemoMenu liveChannel={snapshot?.day.channel_origin === 'LIVE'} beginCheck={begin} endCheck={end} demo={snapshot?.day.demo} disabled={!snapshot || loadFailed || busy} resetPending={batch.resetPending} onSimulateTimeout={simulateTimeout} onReset={resetDemo} />
         </div>
       </div>
     </header>

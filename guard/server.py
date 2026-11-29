@@ -134,6 +134,10 @@ def settle_batch(state: AppState, batch_id: str) -> None:
     batch = state.ledger.batches[batch_id]
     if batch["status"] != payment.B_SUBMITTED:
         return
+    if payment.batch_origin(batch_id, state.ledger) != state.channel.origin:
+        payment.mark_unknown(batch_id, state.ctx, state.ledger, reason="channel_changed")
+        _settled(state)
+        return
     pid = batch.get("processing_id")
     if not pid:      # the submit call itself never answered: only the time limit can settle it
         st = None
@@ -193,7 +197,7 @@ def serialize_invoice(state: AppState, inv: dict) -> dict:
         "revision": payment.invoice_revision(inv),
         "amount": money(inv["amount"]),
         "currency": inv["currency"],
-        "remittance_problem": ((payment.invalid_amount_or_currency(inv) or payment.remittance_problem(inv, state.ctx))
+        "remittance_problem": ((payment.invalid_amount_or_currency(inv) or payment.remittance_problem(inv, state.ctx, state.channel.origin))
                                if inv.get("channel") == "jinius" else None),
         "channel": inv.get("channel", "email_pdf"),
         "origin": inv.get("origin", DEFAULT_ORIGIN),
@@ -201,6 +205,7 @@ def serialize_invoice(state: AppState, inv: dict) -> dict:
         "iban_source": inv.get("iban_source", "invoice" if inv.get("iban") else None),
         "risk_level": d.level,
         "payment_status": state.ledger.of(inv),
+        "execution_origin": payment.execution_origin(inv, state.ledger),
         "score": d.score,
         "line": d.line,
         "action": d.action,
@@ -330,6 +335,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
                channel: RemittanceChannel | None = None, boc: BocSandboxAIS | None = None,
                browser_code: str | None = None) -> FastAPI:
     settings = settings or load_settings()
+    if settings.mode == "prod" and not settings.api_token:
+        raise RuntimeError("GUARD_API_TOKEN must be set when GUARD_MODE=prod")
     state = AppState(settings, clock or SystemClock(), channel, boc)
 
     @asynccontextmanager
@@ -340,9 +347,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
 
     app = FastAPI(title="Jinius Guard", lifespan=lifespan)
     app.state.guard = state
-
-    if settings.mode == "prod" and not settings.api_token:
-        raise RuntimeError("GUARD_API_TOKEN must be set when GUARD_MODE=prod")
 
     # Only the loopback CLI opts in. The console link can be redeemed once and never enters access logs.
     browser_origin = f"http://127.0.0.1:{settings.port}"
@@ -369,6 +373,11 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
     @app.middleware("http")
     async def _auth(request: Request, call_next):
         """Bearer-token gate for /api/*. Off only in demo mode without a token. Preflight passes."""
+        origin = request.headers.get("origin")
+        if (request.url.path.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS")
+                and origin and origin not in (browser_origin, f"http://localhost:{settings.port}", settings.cors_origin)):
+            return JSONResponse(status_code=403, content={"detail": {
+                "code": "untrusted_origin", "message": "Browser origin is not allowed to change this payment day"}})
         if (settings.api_token and request.url.path.startswith("/api/") and request.method != "OPTIONS"):
             given = request.headers.get("authorization", "")
             expected = f"Bearer {settings.api_token}"
@@ -420,7 +429,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
         with state.lock:
             known = req.request_id in state.ledger.requests
             result = payment.pay(req.ids, state.ctx, state.ledger, request_id=req.request_id,
-                                 now=state.clock.now(), kind=settings.remittance_format, revisions=req.revisions)
+                                 now=state.clock.now(), kind=settings.remittance_format, revisions=req.revisions,
+                                 channel_origin=state.channel.origin)
             if not known:
                 result["receipt"] = receipt(state, result)
             if not known and result["batch_id"]:
@@ -512,8 +522,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
         if settings.mode != "demo":
             raise api_error(403, "demo_only", "Failure simulation is available only in demo mode")
         with state.lock:
-            if isinstance(state.channel, MockRemittance):
-                state.channel.simulate_timeout = req.on
+            if not isinstance(state.channel, MockRemittance):
+                raise api_error(403, "mock_only", "Timeout simulation requires the simulated channel")
+            state.channel.simulate_timeout = req.on
         return {"simulate_timeout": req.on}
 
     @app.post("/api/demo/simulate_api")
@@ -521,13 +532,17 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
         """Self-check of every integration with invented answers; no network, demo state untouched."""
         if settings.mode != "demo":
             raise api_error(403, "demo_only", "API simulation is available only in demo mode")
-        return simulation.run(state)
+        with state.lock:
+            return simulation.run(state.apilog)
 
     @app.post("/api/demo/reset")
     def demo_reset() -> dict:
         if settings.mode != "demo":
             raise api_error(403, "demo_only", "Reset is available only in demo mode")
         with state.lock:
+            if (state.channel.origin == "LIVE"
+                    or any(payment.batch_origin(bid, state.ledger) != "MOCK" for bid in state.ledger.batches)):
+                raise api_error(403, "live_channel", "Reset requires a demonstrably simulated payment history")
             state.apilog.clear()
             state.reset()
             save_state(state)

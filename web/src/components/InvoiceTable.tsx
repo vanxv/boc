@@ -29,8 +29,12 @@ export function InvoiceTable({ invoices, uncertainIds, simulated, ...controls }:
     if (!selected) select(undefined)
   }, [selected])
 
-  const statusText = (i: Invoice) => uncertainIds.includes(i.id) ? 'Sending — outcome unknown'
-    : (simulated && ['paid', 'pending', 'unknown'].includes(i.payment_status) ? 'Simulated · ' : '') + status[i.payment_status]
+  const statusText = (invoice: Invoice) => {
+    if (uncertainIds.includes(invoice.id)) return 'Sending — outcome unknown'
+    const simulatedPayment = invoice.execution_origin === 'MOCK' || (simulated && invoice.execution_origin === undefined)
+    const prefix = simulatedPayment && ['paid', 'pending', 'unknown'].includes(invoice.payment_status) ? 'Simulated · ' : ''
+    return prefix + status[invoice.payment_status]
+  }
 
   return <Card className="min-w-0 overflow-hidden shadow-none">
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">

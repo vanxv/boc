@@ -62,7 +62,7 @@ export function BankStatement({ resetVersion, invoiceVersion }: { resetVersion: 
       {report === undefined ? <p role="status">Loading reconciliation…</p> : report === null ? <p role="status">Reconciliation unavailable.</p> : <>
         <p>{report.summary.matched} matched · {report.summary.ambiguous} ambiguous · {report.summary.unmatched} unmatched · {report.unexplained_debits} unexplained debits</p>
         {report.items.length ? <ul className="mt-2 divide-y">{report.items.map(item => <li key={item.id} className="flex flex-wrap justify-between gap-x-4 py-1">
-          <span>{item.invoice_no} · {item.payment_status}</span><span>{item.match}{item.date && ' · ' + item.date}</span>
+          <span>{item.invoice_no} · {item.execution_origin === 'MOCK' && 'Simulated · '}{item.payment_status}</span><span>{item.match}{item.date && ' · ' + item.date}</span>
           {item.alert && <strong className="w-full text-warning">Review paid invoice missing from the statement</strong>}
         </li>)}</ul> : <p>No invoices to reconcile.</p>}
       </>}

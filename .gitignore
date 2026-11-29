@@ -16,6 +16,8 @@ secrets/
 
 # Raw API response recordings before cleaning (may contain tokens)
 data/replay/raw/
+# Recorded responses from local sandbox sessions
+data/replay/local/
 
 # Machine-local state: journal, phone-confirmed IBANs, BoC sessions, payment batches
 data/state/
