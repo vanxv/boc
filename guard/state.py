@@ -18,13 +18,13 @@ from pathlib import Path
 
 from . import iban as ib
 from .data import Context
-from .payment import CANCELLED, PAID, PENDING, UNKNOWN, UNPAID, Ledger, record_history
+from .payment import CANCELLED, PAID, PENDING, REPORTED, UNKNOWN, UNPAID, Ledger, record_history
 
 SCHEMA_VERSION = 1
 LEDGER, CONFIRMED, JOURNAL = "ledger.json", "confirmed_ibans.json", "journal.jsonl"
 CONFIRMED_AT = "confirmed_at.json"   # {supplier_id: {sha256(iban)[:24]: "YYYY-MM-DD"}}; no full IBANs
 KEEP_ON_RESET = ("boc_session.json",)
-STATUSES = {UNPAID, PENDING, PAID, UNKNOWN, CANCELLED}
+STATUSES = {UNPAID, PENDING, PAID, UNKNOWN, CANCELLED, REPORTED}
 
 
 class StateError(Exception):

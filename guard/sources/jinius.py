@@ -15,7 +15,7 @@ Format: GET /v3/invoices/payable from the Jinius API Technical Guide (Postman co
   * pages: page / pageSize, the answer carries pageResponse {currentPage, totalPages, totalItems};
   * auth: OAuth 2.0 client credentials, POST {base}/oauth/token, then a Bearer token.
 
-Every dependency on that format lives in this module. The checks see only Guard invoices.
+Every dependency on that format lives in this module. The checks see only Herkos invoices.
 """
 from __future__ import annotations
 
@@ -89,7 +89,7 @@ def match_supplier(tax_ids: dict[str, str], suppliers: dict[str, dict]) -> str |
 
 
 def map_jinius_invoice(doc: dict, client_id: str) -> dict:
-    """One Jinius document -> a Guard invoice. supplier_id and iban are resolved later (resolve())."""
+    """One Jinius document -> a Herkos invoice. supplier_id and iban are resolved later (resolve())."""
     issuer = doc.get("issuerLegalEntityDetails") or {}
     inv = {
         "id": f"JIN-{doc['id']}",

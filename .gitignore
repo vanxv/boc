@@ -30,9 +30,10 @@ web/.env*.local
 # Partners' confidential materials (Jinius Technical Guide, Postman collections): not published
 private/
 
-# Images: only the UI mockups the hackathon asks for are published; screenshots stay local
+# Images: published mockups and the landing page's share image; other screenshots stay local
 *.png
 !/docs/mockups/*.png
+!/web/public/landing/preview.png
 docs/screenshots/
 
 # Team research, reviews and reports (local working folders, not part of the submission)

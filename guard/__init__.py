@@ -1,4 +1,4 @@
-"""Jinius Guard: pre-payment invoice verification.
+"""Herkos: pre-payment invoice verification.
 
 Payment decisions are made by deterministic rules (guard.risk). No LLM takes part in the decision.
 

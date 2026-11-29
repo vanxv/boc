@@ -1,4 +1,4 @@
-"""Synthetic data generator for Jinius Guard.
+"""Synthetic data generator for Herkos.
 
 Prepared before the hackathon (decision 6 in BRIEF.md): this is a data generator, not application code.
 All companies, IBANs and amounts are fictional. The IBANs pass the ISO 13616 checksum,

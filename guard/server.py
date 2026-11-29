@@ -5,7 +5,8 @@ their outcomes to HTTP. Run with: .venv/bin/python -m guard.server
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from typing import Literal
 
 import hmac
 import secrets
@@ -54,8 +55,8 @@ CANCEL_MESSAGES = {
 }
 
 PLACEHOLDER_HTML = (
-    "<!doctype html><meta charset=utf-8><title>Jinius Guard</title>"
-    "<body style='font-family:sans-serif;padding:2rem'><h1>Jinius Guard</h1>"
+    "<!doctype html><meta charset=utf-8><title>Herkos</title>"
+    "<body style='font-family:sans-serif;padding:2rem'><h1>Herkos</h1>"
     "<p>Frontend is not built: run <code>npm run build</code> in <code>web/</code>.</p></body>"
 )
 
@@ -191,6 +192,12 @@ def money(x) -> float:
 
 def serialize_invoice(state: AppState, inv: dict) -> dict:
     d = state.decision(inv)
+    status = state.ledger.of(inv)
+    due = inv.get("due_date")
+    try:
+        due_date = date.fromisoformat(str(due)).isoformat() if due else None
+    except ValueError:
+        due_date = None
     return {
         "id": inv["id"],
         "supplier": inv["supplier_name"],
@@ -198,14 +205,19 @@ def serialize_invoice(state: AppState, inv: dict) -> dict:
         "revision": payment.invoice_revision(inv),
         "amount": money(inv["amount"]),
         "currency": inv["currency"],
+        "due_date": due_date,
         "remittance_problem": ((payment.invalid_amount_or_currency(inv) or payment.remittance_problem(inv, state.ctx, state.channel.origin))
                                if inv.get("channel") == "jinius" else None),
         "channel": inv.get("channel", "email_pdf"),
         "origin": inv.get("origin", DEFAULT_ORIGIN),
         "iban_masked": ib.masked(inv.get("iban") or ""),
         "iban_source": inv.get("iban_source", "invoice" if inv.get("iban") else None),
+        "manual_details_available": d.level == "green" and status == payment.UNPAID
+        and bool(payment.manual_account(state.ctx, inv)),
+        "original_invoice_id": next((s.facts.get("original_id") for s in d.signals
+                                     if s.id == "duplicate" and s.fired), None),
         "risk_level": d.level,
-        "payment_status": state.ledger.of(inv),
+        "payment_status": status,
         "execution_origin": payment.execution_origin(inv, state.ledger),
         "score": d.score,
         "line": d.line,
@@ -308,11 +320,16 @@ class SimulateTimeout(BaseModel):
     on: bool
 
 
+class ManualPaymentRequest(BaseModel):
+    revision: str
+    outcome: Literal["reported", "unknown"]
+
+
 # ---------------------------------------------------------------- app
 
 STATEMENT_ROWS = 50
 CALLBACK_HTML = (
-    "<!doctype html><meta charset=utf-8><title>Jinius Guard</title>"
+    "<!doctype html><meta charset=utf-8><title>Herkos</title>"
     "<body style='font-family:sans-serif;padding:2rem'><h1>Bank consent received</h1>"
     "<p>Copy the full address of this page from the browser bar and paste it into the "
     "<code>python -m guard.sources.boc_ais setup</code> console.</p></body>"
@@ -347,7 +364,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
         if state.boc_http is not None:
             state.boc_http.close()
 
-    app = FastAPI(title="Jinius Guard", lifespan=lifespan)
+    app = FastAPI(title="Herkos", lifespan=lifespan)
     app.state.guard = state
 
     # Only the loopback CLI opts in. The console link can be redeemed once and never enters access logs.
@@ -364,7 +381,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
             if (request.headers.get("origin") != browser_origin or not browser_code
                     or time.monotonic() >= login_deadline
                     or not hmac.compare_digest(code.encode(), browser_code.encode())):
-                raise api_error(401, "unauthorized", "Open a fresh link from the Guard console")
+                raise api_error(401, "unauthorized", "Open a fresh link from the Herkos console")
             browser_code = None
             session_deadline = time.monotonic() + 8 * 3600
             response = Response(status_code=204, headers={"Cache-Control": "no-store"})
@@ -440,6 +457,32 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
     @app.post("/api/invoices/{invoice_id}/cancel")
     def cancel(invoice_id: str) -> dict:
         return _mutate_invoice(state, invoice_id, payment.cancel, CANCEL_MESSAGES)
+
+    @app.get("/api/invoices/{invoice_id}/manual-details")
+    def manual_details(invoice_id: str, revision: str, response: Response) -> dict:
+        with state.lock:
+            inv = state.find(invoice_id)
+            if payment.invoice_revision(inv) != revision:
+                raise api_error(409, "invoice_changed", "Invoice details changed. Refresh invoices.")
+            iban = payment.manual_account(state.ctx, inv)
+            if (not iban or state.decision(inv).level != "green"
+                    or state.ledger.of(inv) != payment.UNPAID):
+                raise api_error(409, "manual_details_unavailable", "Verified details are unavailable for this invoice.")
+            response.headers["Cache-Control"] = "no-store"
+            return {"iban": iban}
+
+    @app.post("/api/invoices/{invoice_id}/manual-payment")
+    def manual_payment(invoice_id: str, req: ManualPaymentRequest) -> dict:
+        with state.lock:
+            inv = state.find(invoice_id)
+            if payment.invoice_revision(inv) != req.revision:
+                raise api_error(409, "invoice_changed", "Invoice details changed. Refresh invoices.")
+            try:
+                payment.record_manual_payment(state.ctx, inv, state.ledger, req.outcome)
+            except ValueError as exc:
+                raise api_error(409, str(exc), "This invoice is unavailable for manual payment recording.") from exc
+            save_state(state)
+            return serialize_invoice(state, inv)
 
     @app.post("/api/pay")
     def pay(req: PayRequest) -> dict:

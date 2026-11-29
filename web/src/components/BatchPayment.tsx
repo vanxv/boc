@@ -1,8 +1,26 @@
+import { ChevronDown } from 'lucide-react'
 import type { Invoice, Origin } from '@/api/types'
+import { formatAmount } from '@/lib/utils'
 import type { useBatchPayment } from '@/useBatchPayment'
 import { eur, PaymentDialog } from './PaymentDialog'
+import { ManualPaymentList, type BankMatch, type RecordManualPayment } from './ManualPayments'
 import { Button } from './ui/button'
-import { Card } from './ui/card'
+
+function queueTotals(invoices: Invoice[]) {
+  const totals = new Map<string, number>()
+  for (const invoice of invoices) {
+    const currency = invoice.currency ?? 'EUR'
+    totals.set(currency, (totals.get(currency) ?? 0) + Math.round(invoice.amount * 100))
+  }
+  return [...totals].map(([currency, cents]) => formatAmount(cents / 100, currency)).join(' · ')
+}
+
+function QueueTotal({ invoices }: { invoices: Invoice[] }) {
+  return <span className="flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
+    {!!invoices.length && <strong className="font-semibold tabular-nums text-foreground">{queueTotals(invoices)}</strong>}
+    <span>{invoices.length} {invoices.length === 1 ? 'invoice' : 'invoices'}</span>
+  </span>
+}
 
 const statuses = {
   submitted: 'Submitted — awaiting execution.',
@@ -46,23 +64,51 @@ const reasons: Record<string, string> = {
   duplicate_document_in_flight: 'The same invoice is already being paid.',
 }
 
-export function BatchPayment({ invoices, batch, disabled, channelOrigin }: {
-  invoices: Invoice[]; batch: ReturnType<typeof useBatchPayment>; disabled: boolean; channelOrigin?: Origin
+export function BatchPayment({ invoices, matches, batch, disabled, channelOrigin, onRecord }: {
+  invoices: Invoice[]; matches: ReadonlyMap<string, BankMatch>; batch: ReturnType<typeof useBatchPayment>
+  disabled: boolean; channelOrigin?: Origin; onRecord: RecordManualPayment
 }) {
   const { payment, submit } = batch
   const response = payment?.response
-  const unpaid = invoices.filter(i => i.risk_level === 'green' && i.payment_status === 'unpaid')
-  const eligible = unpaid.filter(i => i.channel === 'jinius' && !i.remittance_problem && (i.currency ?? 'EUR') === 'EUR' && i.amount > 0 && !payment?.held.includes(i.id))
-  const manual = unpaid.filter(i => i.channel === 'email_pdf')
-  return <Card className="space-y-3 px-5 py-4 shadow-none">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="text-xl font-semibold">Batch payment</h2>
-      <PaymentDialog channelOrigin={channelOrigin} invoices={eligible.slice(0, 100)} disabled={disabled || batch.locked} onConfirm={reviewed =>
-        void submit(reviewed.map(i => i.id), false, Object.fromEntries(reviewed.map(i => [i.id, i.revision ?? ''])))} />
+  const inFlightIds = payment && (!response || response.status === 'submitted') ? payment.ids : []
+  const unpaid = invoices.filter(i =>
+    i.risk_level === 'green' && i.payment_status === 'unpaid' &&
+    !payment?.held.includes(i.id) && !inFlightIds.includes(i.id))
+  const remittanceIssue = (invoice: Invoice) => invoice.remittance_problem ||
+    (!(invoice.amount > 0) ? 'invalid_amount' : (invoice.currency ?? 'EUR') !== 'EUR' ? 'unsupported_currency' : null)
+  const jinius = unpaid.filter(i => i.channel === 'jinius')
+  const eligible = jinius.filter(i => !remittanceIssue(i))
+  const unavailable = jinius.filter(i => remittanceIssue(i))
+  const manual = invoices.filter(i => i.channel === 'email_pdf' && i.amount > 0 &&
+    ((i.risk_level === 'green' && i.payment_status === 'unpaid') || i.payment_status === 'reported' || i.payment_status === 'unknown'))
+  const manualReady = manual.filter(i => i.payment_status === 'unpaid' && matches.get(i.id)?.origin !== 'LIVE')
+  const queueRow = 'grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-x-2 py-1.5 sm:grid-cols-[8rem_minmax(0,13rem)_auto] sm:justify-start sm:gap-x-4'
+  return <section aria-label="Payment queue" className="divide-y border-b">
+    <div>
+      <div className={queueRow}>
+        <p className="text-sm font-semibold">Jinius</p>
+        <QueueTotal invoices={eligible} />
+        <div className="flex flex-col items-start gap-x-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <PaymentDialog channelOrigin={channelOrigin} invoices={eligible.slice(0, 100)} disabled={disabled || batch.locked} onConfirm={reviewed =>
+            void submit(reviewed.map(i => i.id), false, Object.fromEntries(reviewed.map(i => [i.id, i.revision ?? ''])))} />
+          {channelOrigin === 'MOCK' && <span className="text-xs text-muted-foreground">Simulated</span>}
+        </div>
+      </div>
+      {eligible.length > 100 && <p className="text-sm">Review up to 100 invoices per instruction. Remaining invoices stay in the queue.</p>}
+      {!!unavailable.length && <ul className="space-y-1 text-sm text-muted-foreground">{unavailable.map(i =>
+          <li key={i.id}>{i.invoice_no} · {reasons[remittanceIssue(i) ?? ''] ?? 'Unavailable for remittance'}</li>)}</ul>}
     </div>
-    {eligible.length > 100 && <p className="text-sm">Review up to 100 invoices per instruction. Remaining invoices stay in the queue.</p>}
-    {unpaid.some(i => i.remittance_problem) && <ul className="text-sm">{unpaid.filter(i => i.remittance_problem).map(i =>
-      <li key={i.id}>{i.invoice_no} · {reasons[i.remittance_problem!] ?? 'Unavailable for remittance'}</li>)}</ul>}
+    <details className="group">
+      <summary className={queueRow + ' min-h-11 cursor-pointer list-none [&::-webkit-details-marker]:hidden'}>
+        <span className="text-sm font-semibold">Manual in 1bank</span>
+        <QueueTotal invoices={manualReady} />
+        <span className="inline-flex items-center gap-1 text-sm font-medium text-primary group-hover:underline">
+          <span className="group-open:hidden">Open list</span><span className="hidden group-open:inline">Close list</span>
+          <ChevronDown size={14} aria-hidden="true" className="group-open:rotate-180" />
+        </span>
+      </summary>
+      <ManualPaymentList invoices={manual} matches={matches} disabled={disabled || batch.resetPending} onRecord={onRecord} />
+    </details>
     {payment && <section aria-label="Payment result" className="space-y-2 border-t pt-3 text-sm">
       <p role="status" className={`rounded-sm px-3 py-2 text-base font-semibold ${response ? resultTone[response.status] : batch.sending ? resultTone.submitted : resultTone.unknown}`}>{response?.channel_origin === 'MOCK' && 'Simulation · '}{response ? (response.status === 'submitted' && response.jinius_status && stages[response.jinius_status]) || statuses[response.status] : batch.sending ? 'Sending payment…' : 'Sending — outcome unknown'}</p>
       {!!response?.jinius_errors?.length && <p className="text-danger">Jinius: {response.jinius_errors.join('; ')}</p>}
@@ -79,8 +125,5 @@ export function BatchPayment({ invoices, batch, disabled, channelOrigin }: {
           <li key={item.id}>{invoices.find(i => i.id === item.id)?.invoice_no ?? item.id} · {reasons[item.reason] ?? 'The server declined this invoice.'}</li>)}</ul></>}
       </>}
     </section>}
-    {!!manual.length && <details className="border-t pt-2 text-sm"><summary className="w-fit cursor-pointer py-1 font-medium">Manual payments — 1bank ({manual.length})</summary>
-      <ul className="mt-1 max-w-xl divide-y">{manual.map(i => <li key={i.id} className="flex justify-between gap-4 py-1"><span>{i.supplier} · {i.invoice_no}</span><span className="tabular-nums">{eur.format(i.amount)}</span></li>)}</ul>
-    </details>}
-  </Card>
+  </section>
 }

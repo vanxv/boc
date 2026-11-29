@@ -14,7 +14,7 @@ is therefore cached for BOC_STATEMENT_CACHE_S (10 min) whatever its origin, and 
 resolved once per process: page reloads and the reconciliation view spend no extra bank calls.
 
 IMPORTANT: the statement is for DISPLAY ONLY. A statement row has no recipient IBAN, so it cannot
-be a reference for payment details. The Guard decision is still built on the synthetic payment
+be a reference for payment details. The Herkos decision is still built on the synthetic payment
 history (data/fixtures/payments_history.json); `Statement.used_in_decision` is always False.
 
 Setup (steps 1-5):  .venv/bin/python -m guard.sources.boc_ais setup
@@ -479,7 +479,7 @@ def setup(settings: Settings | None = None, ask=input, out=print, http: httpx.Cl
         out(boc.authorize_url(sid))
         landed = None
         if capture:
-            out("Waiting for the redirect to " + settings.boc_redirect_uri + " (stop the Guard server on that port first) ...")
+            out("Waiting for the redirect to " + settings.boc_redirect_uri + " (stop the Herkos server on that port first) ...")
             landed = capture(settings.boc_redirect_uri)
         if landed is None:
             out("Then paste the full address of the page you land on (it contains code=...):")

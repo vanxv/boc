@@ -51,5 +51,5 @@ finally:
 PYEOF
 
 # 5) start
-echo "Jinius Guard: http://localhost:$PORT"
+echo "Herkos: http://localhost:$PORT"
 exec "$PY" -m guard.server
