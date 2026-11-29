@@ -77,6 +77,13 @@ export interface Reconciliation {
     match: keyof Reconciliation['summary']; date: string | null; alert: boolean }[]
 }
 
+/** Result of the demo control "Simulate API round-trip": invented answers, no external call. */
+export interface SimulationReport {
+  ok: boolean
+  checks: { name: string; ok: boolean; detail: string }[]
+  calls: number
+}
+
 export interface GuardApi {
   getDay(): Promise<Day>
   reloadInvoices(): Promise<Day>
@@ -84,6 +91,7 @@ export interface GuardApi {
   cancel(id: string): Promise<Invoice>
   resetDemo(): Promise<void>
   simulateTimeout(on: boolean): Promise<void>
+  simulateApi(): Promise<SimulationReport>
   pay(ids: string[], requestId: string, revisions?: Record<string, string>): Promise<PayResponse>
   payLookup(requestId: string): Promise<PayResponse>
   batchStatus(id: string): Promise<{ unpaid_ids?: string[]; status: BatchStatus; jinius_status?: JiniusStatus | null; jinius_errors?: string[] }>

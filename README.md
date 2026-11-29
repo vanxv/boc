@@ -41,6 +41,11 @@ and Jinius to its documented-format stub. `SKIP_WEB=1 scripts/demo.sh` starts th
 5. Demo controls → timeout simulation: the payment outcome becomes *unknown* and is never resent
    automatically. Demo controls → reset.
 
+Demo controls → **Simulate API round-trip** checks every integration without calling it: the real
+Jinius and Bank of Cyprus client code runs against invented answers in the documented formats (OAuth,
+invoice paging, supplier matching, remittance file, validation, statuses, refusal, BoC statement and
+quota fallback). The calls appear in the feed as MOCK; the demo day is not changed.
+
 ## Integrations and where the data comes from
 
 Every external call is shown in the dashboard's activity feed with its origin, so nothing simulated
@@ -107,7 +112,7 @@ tools/synthetic_data/   generator of all sample data
 scripts/demo.sh         one-command demo
 ```
 
-Tests: `.venv/bin/python -m pytest -q tests` (203 tests, no network). Frontend types:
+Tests: `.venv/bin/python -m pytest -q tests` (205 tests, no network). Frontend types:
 `cd web && npm run typecheck`.
 
 BoC sandbox consent (once, needs the sandbox test user): `.venv/bin/python -m guard.sources.boc_ais setup`.

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Ellipsis, Mail, RotateCcw, ShieldCheck, Timer, TimerOff } from 'lucide-react'
+import { CircleCheck, CircleX, Ellipsis, FlaskConical, Mail, RotateCcw, ShieldCheck, Timer, TimerOff } from 'lucide-react'
 import { toast } from 'sonner'
+import { api } from '@/api/client'
 import { ApiError, NetworkError } from '@/api/http'
+import type { SimulationReport } from '@/api/types'
 import { Badge } from './ui/badge'
 import { Button } from './ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from './ui/dialog'
@@ -25,6 +27,8 @@ export function DemoMenu({ demo, disabled, resetPending, onSimulateTimeout, onRe
   const [resetting, setResetting] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const openingReset = useRef(false)
+  const [report, setReport] = useState<SimulationReport>()
+  const [simulating, setSimulating] = useState(false)
 
   useEffect(() => { setSimulation(demo?.simulate_timeout) }, [demo])
 
@@ -47,6 +51,25 @@ export function DemoMenu({ demo, disabled, resetPending, onSimulateTimeout, onRe
       } else {
         toast.error('Could not change timeout simulation.')
       }
+    }
+  }
+
+  async function simulateApi() {
+    setSimulating(true)
+    try {
+      setReport(await api.simulateApi())
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 403) {
+        toast.error('API simulation is available only in demo mode.')
+      } else if (error instanceof ApiError && error.status === 404) {
+        toast.error('The server does not support API simulation yet.')
+      } else if (error instanceof NetworkError) {
+        toast.error('Could not reach the server to run the API simulation.')
+      } else {
+        toast.error('API simulation failed.')
+      }
+    } finally {
+      setSimulating(false)
     }
   }
 
@@ -108,6 +131,9 @@ export function DemoMenu({ demo, disabled, resetPending, onSimulateTimeout, onRe
           <DropdownMenuItem disabled={disabled || demo?.enabled === false || resetPending} onSelect={() => void simulateTimeout(false)}>
             <TimerOff aria-hidden="true" />Disable timeout simulation
           </DropdownMenuItem>
+          <DropdownMenuItem disabled={demo?.enabled === false || simulating} onSelect={() => void simulateApi()}>
+            <FlaskConical aria-hidden="true" />{simulating ? 'Simulating API calls…' : 'Simulate API round-trip'}
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem disabled={disabled || demo?.enabled === false} onSelect={() => {
             openingReset.current = true
@@ -117,6 +143,27 @@ export function DemoMenu({ demo, disabled, resetPending, onSimulateTimeout, onRe
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <Dialog open={!!report} onOpenChange={open => { if (!open) setReport(undefined) }}>
+        <DialogContent className="max-w-2xl" onCloseAutoFocus={event => {
+          event.preventDefault()
+          trigger.current?.focus()
+        }}>
+          <DialogTitle>API round-trip: {report?.ok ? 'all checks passed' : 'some checks failed'}</DialogTitle>
+          <DialogDescription>
+            Simulated answers in the Jinius and Bank of Cyprus formats. No external API was called and the demo
+            day is unchanged. {report?.calls ?? 0} simulated calls are in the activity feed, labelled MOCK.
+          </DialogDescription>
+          <ul className="space-y-3 text-sm" aria-label="Simulation checks">
+            {report?.checks.map(item => <li key={item.name} className="flex gap-2">
+              {item.ok
+                ? <CircleCheck size={18} className="mt-0.5 shrink-0 text-success" aria-label="passed" />
+                : <CircleX size={18} className="mt-0.5 shrink-0 text-danger" aria-label="failed" />}
+              <div><p className="font-medium">{item.name}</p><p className="text-muted-foreground">{item.detail}</p></div>
+            </li>)}
+          </ul>
+          <DialogFooter><Button type="button" onClick={() => setReport(undefined)}>Close</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={confirmOpen} onOpenChange={open => { if (!resetting) setConfirmOpen(open) }}>
         <DialogContent onCloseAutoFocus={event => {
           event.preventDefault()

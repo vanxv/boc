@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from . import iban as ib
 from . import payment
+from . import simulation
 from . import state as store
 from .apilog import ApiLog, mask_ibans
 from .clock import Clock, SystemClock
@@ -514,6 +515,13 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None,
             if isinstance(state.channel, MockRemittance):
                 state.channel.simulate_timeout = req.on
         return {"simulate_timeout": req.on}
+
+    @app.post("/api/demo/simulate_api")
+    def simulate_api() -> dict:
+        """Self-check of every integration with invented answers; no network, demo state untouched."""
+        if settings.mode != "demo":
+            raise api_error(403, "demo_only", "API simulation is available only in demo mode")
+        return simulation.run(state)
 
     @app.post("/api/demo/reset")
     def demo_reset() -> dict:

@@ -18,6 +18,7 @@ const serverApi: GuardApi = {
   async resetDemo() {
     await request('/api/demo/reset', post)
   },
+  simulateApi: () => requestJson('/api/demo/simulate_api', post),
   async simulateTimeout(on) {
     await request('/api/demo/simulate_timeout', postJson({ on }))
   },
