@@ -1,5 +1,7 @@
 # Herkos
 
+The name Herkos comes from the Ancient Greek ἕρκος, meaning “defence” or “protective barrier”.
+
 **A second check before a Cypriot micro-business pays its suppliers.** Herkos looks at the day's
 invoices — from Jinius and from PDFs that arrive by email — and stops the ones whose payment details
 do not match what the business has paid before, invoices that arrive twice and forged PDFs. The owner
