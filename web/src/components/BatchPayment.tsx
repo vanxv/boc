@@ -63,7 +63,7 @@ export function BatchPayment({ invoices, batch, disabled, channelOrigin }: {
     {unpaid.some(i => i.remittance_problem) && <ul className="text-sm">{unpaid.filter(i => i.remittance_problem).map(i =>
       <li key={i.id}>{i.invoice_no} · {reasons[i.remittance_problem!] ?? 'Unavailable for remittance'}</li>)}</ul>}
     {payment && <section aria-label="Payment result" className="space-y-2 border-t pt-3 text-sm">
-=======
+      <p role="status" className={`rounded-sm px-3 py-2 text-base font-semibold ${response ? resultTone[response.status] : batch.sending ? resultTone.submitted : resultTone.unknown}`}>{response?.channel_origin === 'MOCK' && 'Simulation · '}{response ? (response.status === 'submitted' && response.jinius_status && stages[response.jinius_status]) || statuses[response.status] : batch.sending ? 'Sending payment…' : 'Sending — outcome unknown'}</p>
       {!!response?.jinius_errors?.length && <p className="text-danger">Jinius: {response.jinius_errors.join('; ')}</p>}
       {batch.pollError && <p>Unable to verify payment status. Checking again automatically.</p>}
       {batch.retry && <Button variant="outline" disabled={disabled || batch.sending} onClick={() => void submit(payment.ids, true)}>Send again</Button>}
