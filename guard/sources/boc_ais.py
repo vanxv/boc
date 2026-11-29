@@ -21,6 +21,7 @@ Setup (steps 1-5):  .venv/bin/python -m guard.sources.boc_ais setup
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import secrets
@@ -131,6 +132,7 @@ class BocSandboxAIS:
         self.clock = clock or SystemClock()
         self.apilog, self.recorder = apilog, recorder
         self.session_path = Path(settings.state_dir) / SESSION_FILE
+        self._subscription_id: str | None = None
         self._account_id: str | None = None                       # resolved once per process
         self._statements: dict[str, Statement] = {}               # account id -> last statement
 
@@ -239,6 +241,9 @@ class BocSandboxAIS:
         if not sid:
             raise BocError("create subscription: no subscriptionId in the response")
         session = self.load_session()
+        if session.get("subscription_id") != sid:
+            self._account_id = None
+            session.pop("account_id", None)
         session["subscription_id"] = sid
         self.save_session(session)
         return sid
@@ -302,17 +307,31 @@ class BocSandboxAIS:
             raise _Unavailable("rate limited by the bank")
         if resp.status_code != 200:
             raise self._fail(resp, template)
-        return resp.json()
+        try:
+            body = resp.json()
+        except ValueError as exc:
+            raise _Unavailable("unreadable bank response") from exc
+        if not isinstance(body, (dict, list)) or (template.endswith("/statement") and not isinstance(body, dict)):
+            raise _Unavailable("unexpected bank response format")
+        return body
 
     def _chain(self, key: str, template: str, path: str, params: dict | None, fixture) -> Result:
+        recorder = self.recorder
+        sid = self.load_session().get("subscription_id")
+        if recorder and sid:
+            scope = json.dumps([self.cfg.boc_api_base, self.cfg.boc_client_id, sid, path])
+            directory = hashlib.sha256(scope.encode()).hexdigest()
+            recorder = Recorder(recorder.base_dir / "local" / directory)
+        elif self.cfg.mode != "demo":
+            recorder = None
         try:
             body = self._live(template, path, params)
-            if self.recorder:
-                self.recorder.record(SERVICE, key, body)
+            if recorder and sid:
+                recorder.record(SERVICE, key, body)
             return Result(body, "LIVE")
         except (_Unavailable, BocError) as exc:   # outage or refusal (quota, consent): the recording answers
             reason = str(exc)[:200]
-        replay = self.recorder.load(SERVICE, key) if self.recorder else None
+        replay = recorder.load(SERVICE, key) if recorder else None
         origin, data = ("REPLAY", replay) if replay is not None else ("FIXTURE", fixture())
         if self.apilog:
             self.apilog.log_call(SERVICE, "GET", template, 200, 0, origin)
@@ -322,9 +341,17 @@ class BocSandboxAIS:
         return self._chain("accounts", "/v1/accounts", "/v1/accounts", None,
                            lambda: [{"accountId": "FIXTURE-1", "currency": "EUR"}])
 
+    def _sync_subscription_cache(self) -> None:
+        subscription_id = self.load_session().get("subscription_id")
+        if subscription_id != self._subscription_id:
+            self._subscription_id = subscription_id
+            self._account_id = None
+            self._statements.clear()
+
     def _first_account(self) -> str:
         """The account id is remembered in the process and in the session: the sandbox allows only a few
         account-list calls a day."""
+        self._sync_subscription_cache()
         if self._account_id:
             return self._account_id
         session = self.load_session()
@@ -335,9 +362,8 @@ class BocSandboxAIS:
         data = res.data
         items = data if isinstance(data, list) else (data or {}).get("accounts", [])
         aid = items[0]["accountId"] if items else "FIXTURE-1"
-        if res.origin in ("LIVE", "REPLAY") and items:
-            self._account_id = aid      # a real account id does not change; a fixture one is retried
         if res.origin == "LIVE" and items:
+            self._account_id = aid
             session = self.load_session()
             session["account_id"] = aid
             self.save_session(session)
@@ -350,6 +376,7 @@ class BocSandboxAIS:
 
     def statement(self, account_id: str | None = None, force: bool = False) -> Statement:
         """The account statement, at most one bank call per BOC_STATEMENT_CACHE_S per account."""
+        self._sync_subscription_cache()
         key = account_id or self._account_id or ""
         hit = self._statements.get(key)
         ttl = timedelta(seconds=self.cfg.boc_statement_cache_s)

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# One-command demo start: build the frontend, reset the demo state, start the server.
+# One-command demo start: build the frontend and start the server with its saved ledger.
 #
 #   scripts/demo.sh                 # from any directory
 #   GUARD_PORT=8080 scripts/demo.sh # another port (default: GUARD_PORT from .env, else 8000)
 #   SKIP_WEB=1 scripts/demo.sh      # backend only: do not touch node / web/
 #
-# Does not print .env and does not use the internet, except `npm ci` on a first run.
+# Startup may contact the providers configured in the backend environment.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -34,7 +34,7 @@ fi
 # 3) demo mode
 export GUARD_MODE=demo
 
-# 4) port check (before the reset: a server already running there must keep its state)
+# 4) port check
 PORT="$("$PY" -c 'from guard.settings import load_settings; print(load_settings().port)')"
 "$PY" - "$PORT" <<'PYEOF' || fail "port $PORT is already in use. Stop the other process or set GUARD_PORT=<free port>."
 import socket, sys
@@ -50,13 +50,6 @@ finally:
     s.close()
 PYEOF
 
-# 5) reset state (same as POST /api/demo/reset: keeps boc_session.json)
-"$PY" - <<'PYEOF'
-from guard.settings import load_settings
-from guard.state import clear_state
-clear_state(load_settings().state_dir)
-PYEOF
-
-# 6) start
+# 5) start
 echo "Jinius Guard: http://localhost:$PORT"
 exec "$PY" -m guard.server

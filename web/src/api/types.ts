@@ -14,6 +14,7 @@ export interface Invoice {
   invoice_no: string
   /** What Guard pays: invoice total less earlier partial payments. */
   amount: number
+  execution_origin?: Origin | null
   revision?: string
   remittance_problem?: string | null
   currency?: string
@@ -74,7 +75,7 @@ export interface Reconciliation {
   summary: Record<'matched' | 'ambiguous' | 'unmatched', number>
   unexplained_debits: number
   items: { id: string; invoice_no: string; payment_status: PaymentStatus
-    match: keyof Reconciliation['summary']; date: string | null; alert: boolean }[]
+    match: keyof Reconciliation['summary']; date: string | null; execution_origin?: Origin | null; alert: boolean }[]
 }
 
 /** Result of the demo control "Simulate API round-trip": invented answers, no external call. */

@@ -6,16 +6,16 @@ and the BoC sandbox), with made-up values. So the check covers our OAuth handlin
 document mapping, supplier matching, remittance file building, Jinius status handling and the BoC
 statement parsing and fallback, without spending the PSD2 quota or touching Jinius.
 
-The demo state is never changed: the clients work on a copy of the payment day, in a temporary
+The demo state is never changed: the clients work on a fresh synthetic payment day, in a temporary
 state directory, without the response recorder. Their calls are copied to the feed with origin
 MOCK, never LIVE.
 """
 from __future__ import annotations
 
-import copy
 import json
+from email import policy
+from email.parser import BytesParser
 import tempfile
-from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Callable
@@ -26,6 +26,9 @@ from . import payment
 from . import remittance as rm
 from . import remittance_file as rf
 from .apilog import ApiLog
+from .clock import FakeClock
+from .data import load
+from .settings import Settings
 from .risk import assess
 from .sources.boc_ais import BocSandboxAIS
 from .sources.jinius import JiniusLiveSource
@@ -57,6 +60,22 @@ class FakeApis:
                    [self._doc("SIM-NCR-2", "WaitingApproval", 250.0)]
             return httpx.Response(200, json={"documents": docs, "pageResponse": {
                 "currentPage": page, "totalPages": 2, "totalItems": 2}})
+        if path in ("/v3/remittances/filevalidation", "/v3/remittances") and req.method == "POST":
+            envelope = b"Content-Type: " + req.headers["content-type"].encode() + b"\r\n\r\n" + req.content
+            parts = BytesParser(policy=policy.default).parsebytes(envelope).iter_parts()
+            upload = next(part for part in parts if part.get_param("name", header="content-disposition") == "file")
+            doc = json.loads(upload.get_payload(decode=True), parse_float=Decimal)
+            payments = doc["payments"]
+            if not (len(payments) == doc['groupHeader']['numberOfPayments'] == 1):
+                raise AssertionError('invalid payment count')
+            details = payments[0]["paymentDetails"]
+            if not (details['amount'] == doc['groupHeader']['totalAmount'] == 500):
+                raise AssertionError('invalid instruction amount')
+            if not (details['creditorDetails']['iban'] == self.ctx.suppliers['S-NCR']['confirmed_ibans'][0]):
+                raise AssertionError('wrong payee')
+            if not (payments[0]['invoices'][0]['supplierInvoiceNumber'] == 'SIM-NCR-1'):
+                raise AssertionError('wrong invoice')
+            self.refs = [details["paymentReference"]]
         if path == "/v3/remittances/filevalidation":
             return httpx.Response(200, json={"remittanceValidationStatus": "ValidationSuccessful",
                                              "validationErrors": None})
@@ -109,12 +128,11 @@ class FakeApis:
                 "payments": [{"kind": "OneBank", "id": "sim-pay", "amount": paid}] if paid else []}
 
 
-def run(state) -> dict:
+def run(feed: ApiLog) -> dict:
     """Run every check. Returns {"ok", "checks": [{"name", "ok", "detail"}], "calls"}."""
-    with state.lock:
-        ctx = copy.deepcopy(state.ctx)
-        ledger_before = json.dumps([sorted(map(str, state.ledger.status.items())), sorted(state.ledger.batches)])
-    log = ApiLog(state.clock)            # private feed: the clients label their own calls LIVE
+    ctx, _ = load()
+    clock = FakeClock()
+    log = ApiLog(clock)
     checks: list[dict] = []
 
     def check(name: str, fn: Callable[[], str]) -> None:
@@ -123,25 +141,31 @@ def run(state) -> dict:
         except Exception as exc:          # a failed check is reported, never raised
             checks.append({"name": name, "ok": False, "detail": f"{type(exc).__name__}: {exc}"[:300]})
 
+    ctx.today = []
     fake = FakeApis(ctx)
     http = httpx.Client(transport=httpx.MockTransport(fake))
     with tempfile.TemporaryDirectory() as tmp:
-        settings = replace(state.settings, state_dir=Path(tmp), replay_dir=Path(tmp) / "replay", mode="demo",
+        settings = Settings(state_dir=Path(tmp), replay_dir=Path(tmp) / "replay", mode="demo",
                            jinius_client_id="sim-client", jinius_client_secret="sim-secret",
                            jinius_api_base=SIM_BASE, jinius_page_size=1,
                            boc_client_id="sim-client", boc_client_secret="sim-secret",
                            boc_api_base=SIM_BASE + "/psd2", boc_token_url=SIM_BASE + "/oauth2/token")
-        source = JiniusLiveSource(ctx, settings, http, state.clock, log)
-        boc = BocSandboxAIS(http, settings, state.clock, log, None)
+        source = JiniusLiveSource(ctx, settings, http, clock, log)
+        boc = BocSandboxAIS(http, settings, clock, log, None)
         boc.save_session({"subscription_id": "SIM-SUB-1"})
 
         def jinius_invoices() -> str:
             got = source.fetch(ctx.pay_day)
-            assert len(got) == 1, f"expected 1 approved invoice of 2 documents, got {len(got)}"
+            if not (len(got) == 1):
+                raise AssertionError(f'expected 1 approved invoice of 2 documents, got {len(got)}')
+            ctx.today = got
             inv = got[0]
-            assert inv["supplier_id"] == "S-NCR", f"supplier matched as {inv['supplier_id']}"
-            assert inv["amount"] == 500.0, f"amount due {inv['amount']}, expected 600 - 100 paid = 500"
-            assert inv["iban"] and inv["iban_source"] == "supplier_record", "IBAN not taken from the supplier record"
+            if not (inv['supplier_id'] == 'S-NCR'):
+                raise AssertionError(f"supplier matched as {inv['supplier_id']}")
+            if not (inv['amount'] == 500.0):
+                raise AssertionError(f"amount due {inv['amount']}, expected 600 - 100 paid = 500")
+            if not (inv['iban'] and inv['iban_source'] == 'supplier_record'):
+                raise AssertionError('IBAN not taken from the supplier record')
             level = assess(inv, ctx).level
             return (f"token, 2 pages, 1 approved invoice {inv['invoice_no']} of €600 less €100 paid = €500; "
                     f"supplier {inv['supplier_name']} matched by tax ids; IBAN from the verified record; risk {level}")
@@ -151,17 +175,23 @@ def run(state) -> dict:
         def remittance_round_trip() -> str:
             payable = [i for i in ctx.today if i.get("channel") == "jinius" and i.get("iban")
                        and assess(i, ctx).level == "green"]
-            assert payable, "no green Jinius invoice to put into a file"
-            file = rf.build(payable, ctx, "SIM-ADVICE-1", state.clock.now(), settings.remittance_format)
+            if not payable:
+                raise AssertionError('no green Jinius invoice to put into a file')
+            file = rf.build(payable, ctx, "SIM-ADVICE-1", clock.now(), settings.remittance_format)
             total = sum((Decimal(str(i["amount"])) for i in payable), Decimal("0"))
-            assert file.total == total, f"file total {file.total} != invoices {total}"
-            fake.refs = list(file.refs)
+            if not (file.total == total):
+                raise AssertionError(f'file total {file.total} != invoices {total}')
+            if not file.refs:
+                raise AssertionError('missing payment references')
             live = rm.LiveRemittance(source.client)
             answer = live.validate(file)
-            assert answer.get("remittanceValidationStatus") == "ValidationSuccessful", answer
-            assert live.submit(file) == SIM_PROCESSING_ID
+            if not (answer.get('remittanceValidationStatus') == 'ValidationSuccessful'):
+                raise AssertionError(answer)
+            if not (live.submit(file) == SIM_PROCESSING_ID):
+                raise AssertionError('unexpected simulated response')
             stages = [payment.jinius_stage(live.status(SIM_PROCESSING_ID)) for _ in range(3)]
-            assert stages == ["Processing", "PendingApproval", "Paid"], stages
+            if not (stages == ['Processing', 'PendingApproval', 'Paid']):
+                raise AssertionError(stages)
             return (f"{settings.remittance_format.upper()} file, {len(payable)} invoices, €{total:,.2f}; "
                     f"validation successful; statuses {' → '.join(stages)}")
 
@@ -170,7 +200,7 @@ def run(state) -> dict:
         def remittance_refusal() -> str:
             fake.refuse_submit = True
             file = rf.build([i for i in ctx.today if i.get("channel") == "jinius" and i.get("iban")][:1],
-                            ctx, "SIM-ADVICE-2", state.clock.now(), settings.remittance_format)
+                            ctx, "SIM-ADVICE-2", clock.now(), settings.remittance_format)
             try:
                 rm.LiveRemittance(source.client).submit(file)
             except rm.RemittanceRejected as exc:
@@ -181,10 +211,15 @@ def run(state) -> dict:
 
         def boc_statement() -> str:
             st = boc.statement()
-            assert st.origin == "LIVE", f"origin {st.origin} ({st.fallback_reason})"
-            assert len(st.rows) == 3 and st.rows[0]["amount"] == Decimal("1180.0"), st.rows[:1]
+            if not (st.origin == 'LIVE'):
+                raise AssertionError(f'origin {st.origin} ({st.fallback_reason})')
+            if not (len(st.rows) == 3 and st.rows[0]['amount'] == Decimal('1180.0')):
+                raise AssertionError(st.rows[:1])
             bal = boc.balance()
-            assert bal.data, "empty balance answer"
+            if not (bal.origin == 'LIVE' and bal.data[0]['balances'][0]['amount'] == 12345.67):
+                raise AssertionError('invalid balance')
+            if not ([row['direction'] for row in st.rows] == ['DEBIT', 'DEBIT', 'CREDIT']):
+                raise AssertionError('wrong debit/credit mapping')
             return f"token, account {SIM_ACCOUNT}, statement with 3 transactions parsed, balance read"
 
         check("Bank of Cyprus: accounts, statement, balance", boc_statement)
@@ -192,22 +227,14 @@ def run(state) -> dict:
         def boc_quota_fallback() -> str:
             fake.boc_quota = True
             st = boc.statement(force=True)
-            assert st.origin in ("REPLAY", "FIXTURE") and "rate limited" in (st.fallback_reason or ""), \
-                (st.origin, st.fallback_reason)
+            if not (st.origin in ('REPLAY', 'FIXTURE') and 'rate limited' in (st.fallback_reason or '')):
+                raise AssertionError((st.origin, st.fallback_reason))
             return f"daily quota refusal (errorCode 037) answered from {st.origin}, no error shown"
 
         check("Bank of Cyprus: quota refusal fallback", boc_quota_fallback)
     http.close()
 
-    def state_untouched() -> str:
-        with state.lock:
-            after = json.dumps([sorted(map(str, state.ledger.status.items())), sorted(state.ledger.batches)])
-        assert after == ledger_before, "the payment ledger changed"
-        return "payment ledger and payment day unchanged"
-
-    check("Demo state untouched", state_untouched)
-
     calls = list(reversed(log.recent(200)))
     for e in calls:                       # simulated calls are never shown as LIVE
-        state.apilog.log_call(e["service"], e["method"], e["path"], e["status"], e["ms"], "MOCK")
+        feed.log_call(e["service"], e["method"], e["path"], e["status"], e["ms"], "MOCK")
     return {"ok": all(c["ok"] for c in checks), "checks": checks, "calls": len(calls)}

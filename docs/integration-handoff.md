@@ -16,7 +16,7 @@ git fetch ../live-api-integration.bundle refs/heads/feat/live-api-integration:re
 git worktree add ../boc-integrated feat/live-api-integration
 if (Test-Path .env) { Copy-Item -LiteralPath .env -Destination ../boc-integrated/.env }
 if (Test-Path data/state) { Copy-Item -LiteralPath data/state -Destination ../boc-integrated/data/state -Recurse }
-if (Test-Path data/replay/BoC) { Copy-Item data/replay/BoC/*.json ../boc-integrated/data/replay/BoC/ }
+# The checkout already contains the shareable demo recordings. Live recordings stay local.
 Set-Location ../boc-integrated
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -26,7 +26,7 @@ npm.cmd --prefix web run build
 .\.venv\Scripts\python.exe -m guard.server
 ```
 
-Open the local address on the configured `GUARD_PORT` (default 8000). For a token-protected server, open the **exact one-time dashboard link** printed in its console within ten minutes. It establishes an eight-hour HttpOnly browser session on 127.0.0.1. Restarting the server issues a fresh link. Existing API clients can continue sending their Guard bearer token. Keep provider configuration, consent and the ledger in the backend checkout. The Windows launch above preserves the ledger. The separate `demo.sh` launcher resets demonstration state.
+Open the local address on the configured `GUARD_PORT` (default 8000). For a token-protected server, open the **exact one-time dashboard link** printed in its console within ten minutes. It establishes an eight-hour HttpOnly browser session on 127.0.0.1. Restarting the server issues a fresh link. Existing API clients can continue sending their Guard bearer token. Keep provider configuration, consent and the ledger in the backend checkout. The Windows launch above preserves the ledger. The Bash launcher also preserves the ledger. Reset a simulated day explicitly in Demo controls.
 
 For a static demo, build with `$env:VITE_USE_MOCK = 'true'` and serve the resulting `web/dist` from an HTTP origin. Rebuild with `false` before returning to FastAPI. Demo email and VoP screens are illustrative fixtures.
 
@@ -48,6 +48,7 @@ All `/api/*` routes share the configured authentication gate (401). Invalid requ
 | GET /api/reconciliation | No arguments → statement origin, matched/ambiguous/unmatched counts, unexplained debits and per-invoice matches, dates, ledger statuses and alerts. 502 on bank error. | Expand **Invoice reconciliation**. Updates on invoice status changes and bank refresh. A paid invoice missing from the statement is flagged for review. |
 | GET /api/log | No arguments → newest 50 of 200 in-memory events. Each has time, service, method, path template, HTTP status, duration and origin. Transport failures can have status 0. | Integration activity polls every 2 s and groups consecutive identical calls. A failed LIVE call and a successful fallback remain distinct. |
 | POST /api/demo/simulate_timeout | Boolean on → simulate_timeout. 403 outside demo mode. | Enable/disable in Demo controls. Current state is restored from the day after reload. |
+| POST /api/demo/simulate_api | Isolated synthetic round-trip using MockTransport. Demo only. | Demo controls shows five stage results and the number of MOCK calls. Requires a backend. |
 | POST /api/demo/reset | No body → status=reset. 403 outside demo mode. Clears demo ledger and remittance files, keeps BoC consent, reloads sources. | Explicit confirmation, persistent reset lock and dashboard refresh. Mutation controls are disabled outside demo mode. |
 | GET /boc/callback | Bank redirect parameters → static consent instructions. | Browser/CLI setup flow. The dashboard uses the backend session. |
 | POST /local-session | Local protected launch only. Single-use X-Guard-Login header from the console link and same-origin request → 204 and HttpOnly cookie. Invalid, expired or reused code → 401. | Automatic exchange on first launch. Provider credentials and Guard API token stay on the backend. |
@@ -61,4 +62,4 @@ All `/api/*` routes share the configured authentication gate (401). Invalid requ
 
 1. Start with A's existing environment and BoC session. Check that Jinius OAuth succeeds and the feed shows the actual status for each payable-invoice page. Compare invoice number, outstanding amount, currency and supplier mapping with the integration environment. For an empty account, check the documented demo/prod distinction.
 2. Read the BoC statement and open the balance once. Compare the source, currency and reference with the authorised sandbox account. Refresh inside the cache interval and check the cached timestamp and feed. Observe quota/consent fallback if it occurs naturally. Renew consent with `python -m guard.sources.boc_ais setup` only when needed.
-3. Open the payment review and verify **Simulated Jinius Remittance** even when invoice and bank reads are LIVE. A's `LiveRemittance` is unimplemented. The available execution and timeout scenarios use the simulated channel.
+3. Open the payment review and verify **Simulated Jinius Remittance** even when invoice and bank reads are LIVE. Keep `JINIUS_REMITTANCE=mock` for the demo. The live adapter uploads remittance files and polls individual payment references. It requires LIVE invoices and an explicitly configured debtor account. The timeout control requires the mock channel.

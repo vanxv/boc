@@ -368,8 +368,12 @@ def live_app(tmp_path, clock, api):
     from guard.sources.jinius import JiniusClient
     settings = Settings(state_dir=tmp_path, jinius_client_id="cid", jinius_client_secret="sec",
                         jinius_api_base="https://jinius.test", remittance_channel="live")
-    app = create_app(settings, clock)
+    from dataclasses import replace
+    app = create_app(replace(settings, jinius_client_id="", remittance_channel="mock"), clock)
     state = app.state.guard
+    for invoice in state.invoices:
+        if invoice["channel"] == "jinius":
+            invoice["origin"] = "LIVE"  # synthetic input modelling the live-source boundary
     client = JiniusClient(settings, httpx.Client(transport=httpx.MockTransport(api)), clock, state.apilog)
     state.channel = rm.LiveRemittance(client)
     return TestClient(app), state
@@ -446,3 +450,40 @@ def test_advice_id_is_new_after_a_demo_reset_and_stable_across_a_restart(day, cl
     b.post("/api/demo/reset")
     again = pay(b, ids["coffee"])["batch_id"]
     assert again != first                    # Jinius would refuse an advice id it has already seen
+
+def test_live_channel_blocks_fallback_before_upload(day, clock, tmp_path, ids):
+    api = FakeRemittanceApi()
+    client, state = live_app(tmp_path, clock, api)
+    state.find(ids["coffee"])["origin"] = "MOCK"
+    body = pay(client, ids["coffee"])
+    assert body["rejected"] == [{"id": ids["coffee"], "reason": "synthetic_invoice"}]
+    assert not api.calls and not state.ledger.batches
+
+
+@pytest.mark.parametrize("code", [202, 204, 307, 408, 409, 500])
+def test_uncertain_submit_holds_invoice(day, clock, tmp_path, ids, code):
+    import httpx
+    fake = FakeRemittanceApi()
+    def route(req):
+        if req.method == "POST" and req.url.path == "/v3/remittances":
+            return httpx.Response(code, content=b"")
+        return fake(req)
+    client, _ = live_app(tmp_path, clock, route)
+    result = pay(client, ids["coffee"])
+    assert batch(client, result["batch_id"])["status"] == "unknown"
+    assert pay(client, ids["coffee"])["batch_id"] is None
+
+
+def test_payment_file_preserves_literal_creditor_name(day):
+    ctx, cases = day
+    inv = {**cases["green_jinius_coffee"], "supplier_name": "@@money:10.00@@"}
+    details = json.loads(rf.build([inv], ctx, "B-T", NOW).content)["payments"][0]["paymentDetails"]
+    assert details["creditorDetails"]["creditorName"] == inv["supplier_name"]
+
+
+def test_live_history_blocks_demo_reset_after_channel_switch(day, clock, tmp_path, ids):
+    client, state = live_app(tmp_path, clock, FakeRemittanceApi())
+    bid = pay(client, ids["coffee"])["batch_id"]
+    state.channel = rm.MockRemittance(tmp_path, clock)
+    assert client.post("/api/demo/reset").status_code == 403
+    assert batch(client, bid)["status"] == "unknown"

@@ -101,8 +101,8 @@ def map_jinius_invoice(doc: dict, client_id: str) -> dict:
         "invoice_no": doc["documentNumber"],
         "date": _day(doc.get("issueDate")),
         "due_date": _day(doc.get("dueDate")),
-        "amount": float(amount_due(doc)),
-        "currency": doc.get("currency") or "EUR",
+        "amount": amount_due(doc),
+        "currency": doc.get("currency") or "",
         "iban": None,
         "iban_source": None,
         "jinius_status": doc.get("status"),
@@ -230,17 +230,25 @@ class JiniusClient:
                                        "Accept": "application/json"}, **kw)
             if resp.status_code != 401:
                 break
-        if resp.status_code >= 500 or resp.status_code == 401:
+        if resp.is_redirect or resp.status_code >= 500 or resp.status_code in (401, 408, 409, 429):
             raise ConnectionError(f"Jinius {template}: HTTP {resp.status_code}")
-        if resp.status_code not in (200, 201, 202):
+        if 200 <= resp.status_code < 300 and resp.status_code not in (200, 201, 202):
+            raise ConnectionError(f"Jinius {template}: unexpected HTTP {resp.status_code}")
+        if resp.status_code >= 400:
             # error body is {"StatusCode": ..., "Detail": ...}; Detail never holds our secrets
             detail = ""
             try:
                 detail = str(resp.json().get("Detail", ""))[:200]
-            except ValueError:
+            except (ValueError, AttributeError):
                 pass
             raise ValueError(f"Jinius {template}: HTTP {resp.status_code} {detail}".strip())
-        return resp.json()
+        try:
+            body = resp.json(parse_float=Decimal)
+        except ValueError as exc:
+            raise ConnectionError(f"Jinius {template}: unreadable response") from exc
+        if not isinstance(body, dict):
+            raise ConnectionError(f"Jinius {template}: incomplete response")
+        return body
 
 
 class EmptyInDemo(LookupError):
@@ -293,7 +301,10 @@ def validate_cli(kind: str = "json") -> int:
 
     settings = load_settings()
     ctx, invoices = load_day(ROOT, settings=settings)
-    payable = [i for i in invoices if i["channel"] == "jinius" and i.get("iban")]
+    payable = [i for i in invoices if i["channel"] == "jinius" and i.get("iban") and i.get("origin") == "LIVE"]
+    if not settings.jinius_debtor_account.isascii() or not settings.jinius_debtor_account.isdigit():
+        print("Set JINIUS_DEBTOR_ACCOUNT before remote validation")
+        return 1
     if not payable:
         print("no Jinius invoices with a verified IBAN today")
         return 1

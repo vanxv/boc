@@ -24,7 +24,7 @@ Needs Python 3 and Node.js 20+.
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 cp .env.example .env          # optional: BoC sandbox and Jinius credentials
-scripts/demo.sh               # builds the web app, resets the demo day, serves http://localhost:8000
+scripts/demo.sh               # builds the web app, preserves the saved ledger, serves http://localhost:8000
 ```
 
 Without any credentials everything still runs: the bank statement falls back to a recorded response

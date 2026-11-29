@@ -121,24 +121,6 @@ export function useBatchPayment(refresh: () => Promise<void>, begin: () => boole
     return () => window.removeEventListener('storage', changed)
   }, [])
 
-  // The server ledger was reset behind this browser's back (demo.sh restart, reset from another tab):
-  // it no longer knows the saved batch, so the saved payment and its held invoices are stale.
-  // A batch the server still knows (paid, unknown after a timeout) is kept.
-  const savedBatch = payment?.response?.batch_id
-  useEffect(() => {
-    if (USE_MOCK || !ready || !savedBatch) return
-    let active = true
-    api.batchStatus(savedBatch).catch(error => {
-      if (!active || !(error instanceof ApiError) || error.status !== 404) return
-      const key = storageKey()
-      if (read()?.response?.batch_id !== savedBatch) return
-      localStorage.removeItem(key)
-      setPayment(null)
-      void refresh().catch(() => {})
-    })
-    return () => { active = false }
-  }, [ready, savedBatch, refresh])
-
   function save(next: Payment) {
     localStorage.setItem(storageKey(), JSON.stringify(next))
     setPayment(next)

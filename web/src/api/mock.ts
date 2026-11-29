@@ -148,8 +148,7 @@ export const mockApi: GuardApi = {
   },
 
   async simulateApi() {
-    return { ok: true, calls: 0, checks: [{ name: 'Mock data mode', ok: true,
-      detail: 'The browser mock has no backend: run against the Guard server to check the integrations.' }] }
+    throw new ApiError(503, 'API self-check requires the local Guard server.')
   },
 
   async simulateTimeout(on) {
